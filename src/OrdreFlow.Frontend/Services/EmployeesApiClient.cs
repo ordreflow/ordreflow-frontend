@@ -37,6 +37,13 @@ public sealed class EmployeesApiClient(HttpClient httpClient)
         ApiResponse.WriteAsync(
             () => httpClient.PutAsJsonAsync($"api/employees/{id:D}/permissions", request, cancellationToken), cancellationToken);
 
+    public Task<ApiResult<bool>> SetPasswordAsync(
+        Guid id,
+        SetEmployeePasswordRequest request,
+        CancellationToken cancellationToken = default) =>
+        ApiResponse.WriteAsync(
+            () => httpClient.PutAsJsonAsync($"api/employees/{id:D}/password", request, cancellationToken), cancellationToken);
+
     public Task<ApiResult<bool>> ActivateAsync(Guid id, CancellationToken cancellationToken = default) =>
         ApiResponse.WriteAsync(
             () => httpClient.PostAsync($"api/employees/{id:D}/activate", content: null, cancellationToken), cancellationToken);

@@ -32,6 +32,8 @@ public sealed record UpdateEmployeeRequest(string Name, string? Title);
 
 public sealed record SetEmployeePermissionsRequest(IReadOnlyCollection<string> Permissions);
 
+public sealed record SetEmployeePasswordRequest(string Password);
+
 public sealed record DepartmentPersonResponse(
     Guid EmployeeId,
     string Name,
