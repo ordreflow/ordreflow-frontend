@@ -1,0 +1,484 @@
+@page "/categories"
+@using System.ComponentModel.DataAnnotations
+@inject WorkPlanningApiClient PlanningApi
+@inject DepartmentsApiClient DepartmentsApi
+@inject AuthState AuthState
+
+<PageTitle>Kategorier | OrdreFlow</PageTitle>
+
+<section class="categories-page">
+    <header class="categories-header">
+        <div>
+            <p class="eyebrow">Arbejde</p>
+            <h1>Kategorier</h1>
+            <p class="muted">
+                Organiser kategorier og underkategorier. Vælg hvilken afdeling der bærer omkostningerne, og hvem der
+                kan se og vælge dem.
+            </p>
+        </div>
+        @if (AuthState.CanPlanWork && !isLoading && loadError is null && editor is null)
+        {
+            <button type="button" class="btn btn-primary" @onclick="StartCreateTopLevel">Opret kategori</button>
+        }
+    </header>
+
+    @if (!AuthState.CanPlanWork)
+    {
+        <p class="alert alert-warning" role="alert">Du har ikke adgang til at organisere kategorier.</p>
+    }
+    else if (isLoading)
+    {
+        <p role="status">Henter kategorier...</p>
+    }
+    else if (loadError is not null)
+    {
+        <p class="alert alert-danger" role="alert">@loadError</p>
+        <button type="button" class="btn btn-outline-primary" @onclick="LoadAsync">Prøv igen</button>
+    }
+    else
+    {
+        @if (notice is not null)
+        {
+            <p class="alert alert-success" role="status">@notice</p>
+        }
+
+        @if (editor is not null)
+        {
+            <EditForm Model="editor" OnValidSubmit="SaveAsync" class="of-card category-editor" aria-labelledby="editor-title">
+                <DataAnnotationsValidator />
+                <h2 id="editor-title" class="h4">@EditorTitle</h2>
+
+                @if (editor.Parent is not null)
+                {
+                    <p class="muted">
+                        Underkategori af <strong>@editor.Parent.Name</strong>. Den bæres af samme afdeling som den
+                        overordnede kategori, @editor.Parent.DepartmentName.
+                    </p>
+                }
+
+                <div class="form-field">
+                    <label for="category-name">Navn</label>
+                    <InputText id="category-name" class="form-control form-control-lg" @bind-Value="editor.Name" />
+                    <ValidationMessage For="() => editor.Name" />
+                </div>
+
+                <div class="form-field">
+                    <label for="category-description">Beskrivelse (valgfri)</label>
+                    <InputTextArea id="category-description" class="form-control" rows="3" @bind-Value="editor.Description" />
+                    <ValidationMessage For="() => editor.Description" />
+                </div>
+
+                @if (editor.Parent is null)
+                {
+                    <div class="form-field">
+                        <label for="category-department">Afdeling, der bærer omkostningerne</label>
+                        <InputSelect id="category-department" class="form-select form-select-lg"
+                                     @bind-Value="editor.DepartmentId" @bind-Value:after="OnDepartmentChanged"
+                                     disabled="@editor.ChargedDepartmentLocked">
+                            <option value="">Vælg afdeling</option>
+                            @foreach (var department in ChargeableDepartments)
+                            {
+                                <option value="@department.Id">@department.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => editor.DepartmentId" />
+                        @if (editor.ChargedDepartmentLocked)
+                        {
+                            <p class="field-hint">
+                                Afdelingen kan ikke ændres, fordi der er registreret tid under kategorien eller dens
+                                underkategorier.
+                            </p>
+                        }
+                        else if (editor.Id is not null)
+                        {
+                            <p class="field-hint">
+                                Afdelingen kan kun ændres, så længe der ikke er registreret tid. Underkategorier følger med.
+                            </p>
+                        }
+                    </div>
+                }
+
+                <fieldset class="form-field visibility-field">
+                    <legend>Hvem kan se og vælge kategorien?</legend>
+                    <InputRadioGroup Name="visibility" @bind-Value="editor.Visibility">
+                        <label class="choice">
+                            <InputRadio Value="@CategoryVisibility.SelectedDepartments" />
+                            <span>
+                                <strong>Valgte afdelinger</strong>
+                                <span class="muted">Den bærende afdeling kan altid se kategorien.</span>
+                            </span>
+                        </label>
+                        <label class="choice">
+                            <InputRadio Value="@CategoryVisibility.Everyone" />
+                            <span>
+                                <strong>Alle</strong>
+                                <span class="muted">Alle aktive brugere kan vælge kategorien.</span>
+                            </span>
+                        </label>
+                    </InputRadioGroup>
+
+                    @if (editor.Visibility == CategoryVisibility.SelectedDepartments)
+                    {
+                        <div class="department-picker" role="group" aria-label="Afdelinger, der også kan se kategorien">
+                            @if (VisibilityDepartments.Count == 0)
+                            {
+                                <p class="muted">Der er ingen andre afdelinger.</p>
+                            }
+                            @foreach (var department in VisibilityDepartments)
+                            {
+                                <label class="choice choice-compact" @key="department.Id">
+                                    <input type="checkbox" checked="@editor.VisibleDepartmentIds.Contains(department.Id)"
+                                           @onchange="args => ToggleDepartment(department.Id, args.Value is true)" />
+                                    <span>@department.Name</span>
+                                </label>
+                            }
+                        </div>
+                    }
+
+                    <p class="field-hint">
+                        Synlighed giver kun adgang til at vælge kategorien. Den giver ikke adgang til andres
+                        tidsregistreringer.
+                        @if (editor.IsSubcategory)
+                        {
+                            <text> En underkategori er aldrig synlig for flere end sin overordnede kategori.</text>
+                        }
+                    </p>
+                </fieldset>
+
+                @if (saveError is not null)
+                {
+                    <p class="validation-message" role="alert">@saveError</p>
+                }
+
+                <div class="editor-actions">
+                    <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                        @(isSaving ? "Gemmer..." : editor.Id is null ? "Opret kategori" : "Gem ændringer")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@isSaving" @onclick="CancelEdit">Annuller</button>
+                </div>
+            </EditForm>
+        }
+
+        @if (categories.Count == 0)
+        {
+            <p class="empty-state">
+                Der er ingen kategorier i de afdelinger, du administrerer. Opret den første kategori ovenfor.
+            </p>
+        }
+        else
+        {
+            @foreach (var group in Groups)
+            {
+                <section class="category-group" aria-labelledby="@($"group-{group.DepartmentId}")">
+                    <h2 id="@($"group-{group.DepartmentId}")" class="h5">@group.DepartmentName</h2>
+                    <ul class="category-tree">
+                        @foreach (var root in group.Roots)
+                        {
+                            <li @key="root.Category.Id">
+                                @CategoryCard(root.Category)
+                                @if (root.Children.Count > 0)
+                                {
+                                    <ul class="category-children">
+                                        @foreach (var child in root.Children)
+                                        {
+                                            <li @key="child.Id">@CategoryCard(child)</li>
+                                        }
+                                    </ul>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+        }
+    }
+</section>
+
+@code {
+    private IReadOnlyList<PlannableCategoryResponse> categories = [];
+    private IReadOnlyList<DepartmentOptionResponse> allDepartments = [];
+    private IReadOnlyList<DepartmentResponse> myDepartments = [];
+    private CategoryEditor? editor;
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? saveError;
+    private string? notice;
+
+    private sealed record Node(PlannableCategoryResponse Category, IReadOnlyList<PlannableCategoryResponse> Children);
+
+    private sealed record Group(Guid DepartmentId, string DepartmentName, IReadOnlyList<Node> Roots);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState.CanPlanWork)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        var categoryResult = await PlanningApi.GetPlannableCategoriesAsync();
+        var optionResult = await DepartmentsApi.GetDepartmentOptionsAsync();
+        var departmentResult = await DepartmentsApi.GetDepartmentsAsync();
+
+        if (!categoryResult.IsSuccess)
+        {
+            loadError = ErrorText(categoryResult.Errors);
+        }
+        else if (!optionResult.IsSuccess)
+        {
+            loadError = ErrorText(optionResult.Errors);
+        }
+        else if (!departmentResult.IsSuccess)
+        {
+            loadError = ErrorText(departmentResult.Errors);
+        }
+        else
+        {
+            categories = categoryResult.Value!.Items;
+            allDepartments = optionResult.Value!.Items;
+            myDepartments = departmentResult.Value!.Items;
+        }
+
+        isLoading = false;
+    }
+
+    // The departments the user may charge a category to: all of them for an administrator, otherwise the managed ones.
+    private IEnumerable<DepartmentOptionResponse> ChargeableDepartments => AuthState.IsAdministrator
+        ? allDepartments
+        : allDepartments.Where(department => myDepartments.Any(mine => mine.Id == department.Id && mine.ManagedByMe));
+
+    // The charged department always sees its own category, so it is not offered as an extra department.
+    private IReadOnlyList<DepartmentOptionResponse> VisibilityDepartments => allDepartments
+        .Where(department => department.Id.ToString() != editor?.DepartmentId)
+        .ToArray();
+
+    private IEnumerable<Group> Groups => categories
+        .GroupBy(category => (category.DepartmentId, category.DepartmentName))
+        .OrderBy(group => group.Key.DepartmentName, StringComparer.CurrentCultureIgnoreCase)
+        .Select(group =>
+        {
+            var inGroup = group.ToArray();
+            var roots = inGroup
+                .Where(category => category.ParentId is null || inGroup.All(other => other.Id != category.ParentId))
+                .OrderBy(category => category.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(root => new Node(root, inGroup
+                    .Where(category => category.ParentId == root.Id)
+                    .OrderBy(category => category.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray()))
+                .ToArray();
+            return new Group(group.Key.DepartmentId, group.Key.DepartmentName, roots);
+        });
+
+    private string EditorTitle => editor switch
+    {
+        { Id: null, Parent: not null } => "Opret underkategori",
+        { Id: null } => "Opret kategori",
+        { IsSubcategory: true } => "Rediger underkategori",
+        _ => "Rediger kategori"
+    };
+
+    private RenderFragment CategoryCard(PlannableCategoryResponse category) => __builder =>
+    {
+        var active = string.Equals(category.Status, "Active", StringComparison.OrdinalIgnoreCase);
+        <article class="category-card @(active ? null : "is-inactive") @(editor?.Id == category.Id ? "is-editing" : null)">
+            <div class="category-main">
+                <h3 class="category-name">
+                    @category.Name
+                    @if (!active)
+                    {
+                        <span class="status-badge">Deaktiveret</span>
+                    }
+                </h3>
+                @if (!string.IsNullOrWhiteSpace(category.Description))
+                {
+                    <p class="muted category-description">@category.Description</p>
+                }
+                <p class="category-meta">Bærer omkostningerne: <strong>@category.DepartmentName</strong></p>
+                <p class="category-meta">Synlig for: @VisibilitySummary(category)</p>
+                @if (category.ChargedDepartmentLocked && category.ParentId is null)
+                {
+                    <p class="category-meta muted">Afdelingen er låst, fordi der er registreret tid.</p>
+                }
+            </div>
+            <div class="category-actions">
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(editor is not null && isSaving)"
+                        aria-label="Rediger kategorien @category.Name" @onclick="() => StartEdit(category)">Rediger</button>
+                @if (category.ParentId is null && active)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(editor is not null && isSaving)"
+                            aria-label="Opret underkategori under @category.Name" @onclick="() => StartCreateUnder(category)">Ny underkategori</button>
+                }
+            </div>
+        </article>
+    };
+
+    private string VisibilitySummary(PlannableCategoryResponse category)
+    {
+        if (category.Visibility == CategoryVisibility.Everyone)
+            return "alle";
+
+        var others = (category.VisibleDepartmentIds ?? [])
+            .Select(id => allDepartments.FirstOrDefault(department => department.Id == id)?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+        return others.Length == 0
+            ? $"kun {category.DepartmentName}"
+            : $"{category.DepartmentName} og {string.Join(", ", others)}";
+    }
+
+    private void StartCreateTopLevel() => StartCreate(null);
+
+    private void StartCreateUnder(PlannableCategoryResponse parent) => StartCreate(parent);
+
+    private void StartCreate(PlannableCategoryResponse? parent)
+    {
+        notice = saveError = null;
+        editor = new CategoryEditor
+        {
+            Parent = parent,
+            DepartmentId = parent?.DepartmentId.ToString() ?? (ChargeableDepartments.Count() == 1 ? ChargeableDepartments.First().Id.ToString() : "")
+        };
+    }
+
+    private void StartEdit(PlannableCategoryResponse category)
+    {
+        notice = saveError = null;
+        var parent = category.ParentId is Guid parentId ? categories.FirstOrDefault(item => item.Id == parentId) : null;
+        editor = new CategoryEditor
+        {
+            Id = category.Id,
+            Parent = parent,
+            IsSubcategory = category.ParentId is not null,
+            Name = category.Name,
+            Description = category.Description ?? "",
+            DepartmentId = category.DepartmentId.ToString(),
+            OriginalDepartmentId = category.DepartmentId,
+            ChargedDepartmentLocked = category.ChargedDepartmentLocked,
+            Visibility = category.Visibility,
+            VisibleDepartmentIds = (category.VisibleDepartmentIds ?? [])
+                .Where(id => id != category.DepartmentId)
+                .ToHashSet()
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editor = null;
+        saveError = null;
+    }
+
+    private void ToggleDepartment(Guid departmentId, bool visible)
+    {
+        if (editor is null) return;
+        if (visible)
+            editor.VisibleDepartmentIds.Add(departmentId);
+        else
+            editor.VisibleDepartmentIds.Remove(departmentId);
+    }
+
+    // A department that now bears the costs needs no entry in the list of extra departments.
+    private void OnDepartmentChanged()
+    {
+        if (editor is not null && Guid.TryParse(editor.DepartmentId, out var departmentId))
+            editor.VisibleDepartmentIds.Remove(departmentId);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (editor is null || !Guid.TryParse(editor.DepartmentId, out var departmentId)) return;
+
+        isSaving = true;
+        saveError = notice = null;
+
+        var name = editor.Name.Trim();
+        var description = string.IsNullOrWhiteSpace(editor.Description) ? null : editor.Description.Trim();
+        var everyone = editor.Visibility == CategoryVisibility.Everyone;
+        IReadOnlyList<Guid>? visibleDepartments = everyone ? null : editor.VisibleDepartmentIds.ToArray();
+
+        if (editor.Id is Guid categoryId)
+        {
+            var changedDepartment = !editor.IsSubcategory && departmentId != editor.OriginalDepartmentId;
+            var result = await PlanningApi.UpdateCategoryAsync(categoryId, new UpdateCategoryRequest(
+                name, description,
+                DepartmentId: changedDepartment ? departmentId : null,
+                Visibility: editor.Visibility,
+                VisibleDepartmentIds: visibleDepartments));
+            await FinishAsync(result.IsSuccess, result.Errors, $"Kategorien \"{name}\" er gemt.");
+        }
+        else
+        {
+            var result = await PlanningApi.CreateCategoryAsync(departmentId, new CreateCategoryRequest(
+                name,
+                Description: description,
+                ParentId: editor.Parent?.Id,
+                Visibility: editor.Visibility,
+                VisibleDepartmentIds: visibleDepartments));
+            await FinishAsync(result.IsSuccess, result.Errors,
+                editor.Parent is null ? $"Kategorien \"{name}\" er oprettet." : $"Underkategorien \"{name}\" er oprettet.");
+        }
+
+        isSaving = false;
+    }
+
+    private async Task FinishAsync(bool success, IReadOnlyList<ApiError> errors, string message)
+    {
+        if (!success)
+        {
+            saveError = ErrorText(errors);
+            return;
+        }
+
+        editor = null;
+        await LoadAsync();
+        notice = message;
+    }
+
+    // The messages for the cases an editor can run into, in Danish; anything else shows the server's message.
+    private static string ErrorText(IReadOnlyList<ApiError> errors) => string.Join(" ", errors.Select(error => error.Code switch
+    {
+        "ChargedDepartmentLocked" => "Afdelingen kan ikke ændres, fordi der er registreret tid under kategorien.",
+        "SubcategoryChargeFixed" => "En underkategori bæres af samme afdeling som den overordnede kategori.",
+        "SubcategoryDepthExceeded" => "En underkategori kan ikke have underkategorier.",
+        "ParentCatagoryNotFound" => "Den overordnede kategori findes ikke i afdelingen.",
+        "CatagoryClosed" => "Kategorien er deaktiveret. Aktivér den, før du opretter underkategorier.",
+        "VisibleDepartmentNotFound" => "En af de valgte afdelinger findes ikke længere.",
+        "ReviewerDepartmentForbidden" => "Kategoriens godkendere skal høre til den nye afdeling. Ret godkenderne under Planlæg arbejde først.",
+        "AssigneeDepartmentForbidden" => "Medarbejdere, der er tildelt kategoriens opgaver, skal høre til den nye afdeling.",
+        "WorkPlanningForbidden" => "Du kan kun organisere kategorier i afdelinger, du administrerer.",
+        _ => error.Message
+    }));
+
+    private sealed class CategoryEditor
+    {
+        public Guid? Id { get; init; }
+
+        public PlannableCategoryResponse? Parent { get; init; }
+
+        public bool IsSubcategory { get; init; }
+
+        [Required(ErrorMessage = "Angiv et navn.")]
+        [MaxLength(200, ErrorMessage = "Navnet må højst være 200 tegn.")]
+        public string Name { get; set; } = "";
+
+        [MaxLength(1000, ErrorMessage = "Beskrivelsen må højst være 1000 tegn.")]
+        public string Description { get; set; } = "";
+
+        [Required(ErrorMessage = "Vælg en afdeling.")]
+        public string DepartmentId { get; set; } = "";
+
+        public Guid? OriginalDepartmentId { get; init; }
+
+        public bool ChargedDepartmentLocked { get; init; }
+
+        public string Visibility { get; set; } = CategoryVisibility.SelectedDepartments;
+
+        public HashSet<Guid> VisibleDepartmentIds { get; init; } = [];
+    }
+}

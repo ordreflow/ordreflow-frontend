@@ -77,6 +77,16 @@ public sealed record WorkItemResponse(
     DateTime CreatedAt,
     IReadOnlyList<WorkItemAssignmentResponse>? Assignments = null);
 
+public static class CategoryVisibility
+{
+    public const string SelectedDepartments = "SelectedDepartments";
+    public const string Everyone = "Everyone";
+}
+
+/// <summary>
+/// A category with its work. DepartmentId is the charged department. A subcategory has a ParentId and is charged to
+/// the department of its parent. The charged department is locked once time is registered under the category.
+/// </summary>
 public sealed record PlannableCategoryResponse(
     Guid Id,
     string Name,
@@ -86,13 +96,23 @@ public sealed record PlannableCategoryResponse(
     bool InternalOnly,
     string Status,
     IReadOnlyList<WorkItemResponse> WorkItems,
-    IReadOnlyList<Guid>? ReviewerIds = null);
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? ParentId = null,
+    string Visibility = CategoryVisibility.SelectedDepartments,
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null,
+    bool ChargedDepartmentLocked = false);
 
+/// <summary>ParentId makes it a subcategory. Visibility is SelectedDepartments (the default) or Everyone.</summary>
 public sealed record CreateCategoryRequest(
     string Name,
     bool InternalOnly = false,
     string? Description = null,
-    IReadOnlyList<Guid>? ReviewerIds = null);
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? ParentId = null,
+    string? Visibility = null,
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null);
+
+public sealed record DepartmentOptionResponse(Guid Id, string Name);
 
 public sealed record CreateWorkItemRequest(
     string Name,
@@ -103,7 +123,17 @@ public sealed record CreateWorkItemRequest(
 
 public sealed record CreateWorkItemAssignmentRequest(Guid EmployeeId, decimal ExpectedHours, DateOnly ExpectedDeadline);
 
-public sealed record UpdateCategoryRequest(string Name, string? Description = null, IReadOnlyList<Guid>? ReviewerIds = null);
+/// <summary>
+/// Null reviewers, DepartmentId and Visibility leave those unchanged. Visibility and VisibleDepartmentIds are sent
+/// together. A different DepartmentId changes the charged department while no time is registered under the category.
+/// </summary>
+public sealed record UpdateCategoryRequest(
+    string Name,
+    string? Description = null,
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? DepartmentId = null,
+    string? Visibility = null,
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null);
 
 public sealed record UpdateWorkItemRequest(
     string Name,

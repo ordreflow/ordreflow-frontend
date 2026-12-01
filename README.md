@@ -78,6 +78,7 @@ The Blazor WebAssembly frontend uses the current Employees, Departments, Work It
 - `src/OrdreFlow.Frontend/Pages/TimeEntries.razor`: displays successfully submitted entries and the current week's total.
 - `src/OrdreFlow.Frontend/Pages/ReviewTimeEntries.razor`: lets category reviewers review entries in their permitted scope.
 - `src/OrdreFlow.Frontend/Pages/ExportTimeEntries.razor`: lets payroll users and administrators create export batches and download CSV.
+- `src/OrdreFlow.Frontend/Pages/Categories.razor`: lets department managers and administrators organize categories and subcategories with a charged department and visibility.
 - `src/OrdreFlow.Frontend/Layout/`: contains shared application chrome, including the main layout and navigation menu.
 - `src/OrdreFlow.Frontend/Models/`: contains domain, form, and API request/response models.
 - `src/OrdreFlow.Frontend/Services/`: contains HTTP clients for employees, departments, work planning, work items, time entries, exports, reports, and backend health.
@@ -95,6 +96,7 @@ The bUnit/xUnit tests simulate HTTP and JavaScript; they do not call the backend
 
 - **Employee administration** (`/users`) uses `GET/POST/PUT api/employees` and the employee permissions, activate, and deactivate endpoints. Only administrators see this page.
 - **Departments** (`/departments`) lists departments and, for administrators, creates them and assigns/removes members and department managers.
+- **Categories** (`/categories`) lets department managers and administrators create and edit categories and subcategories. Each category has a charged department and is visible to everyone or to selected departments. The charged department can change until time is registered under the category (its subcategories follow), after which the API rejects the change. A subcategory is charged to the department of its parent and is never visible to more people than its parent. The page uses `GET api/categories/plannable`, `GET api/departments/options` (every department by name, for choosing visible departments), `POST api/departments/{id}/categories` and `PUT api/categories/{id}`.
 - **Work planning** (`/work-planning`) creates categories under permitted departments and work items under permitted categories. Employees browse only work items returned by `GET api/work-items`, which enforces their access scope.
 - **Time registration** (`/register-time`) selects an accessible work item and sends its ID as `TaskId` to `POST api/time_entries`. The API controls whether the entry can be created or changed.
 - **Review** (`/time-entries/review`) loads `GET api/time_entries/reviewer` and posts decisions to the separate `/accept` and `/return` endpoints. Returning requires a reason; the reviewer permission and category scope are enforced by the API.

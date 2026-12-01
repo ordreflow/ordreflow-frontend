@@ -161,7 +161,7 @@
                             <optgroup label="@group.Key">
                                 @foreach (var category in group)
                                 {
-                                    <option value="@category.Id">@category.Name@(IsActive(category.Status) ? "" : " (deaktiveret)")</option>
+                                    <option value="@category.Id">@CategoryLabel(category)@(IsActive(category.Status) ? "" : " (deaktiveret)")</option>
                                 }
                             </optgroup>
                         }
@@ -324,7 +324,7 @@
                                 <button type="button" class="category-edit-btn" @onclick="() => EditCategory(category)"
                                         aria-label="Rediger kategorien @category.Name">
                                     <span class="order-card-name">
-                                        @category.Name
+                                        @CategoryLabel(category)
                                         @if (!categoryActive)
                                         {
                                             <span class="status-badge">Deaktiveret</span>
@@ -772,6 +772,12 @@
         else error = Errors(result);
         isBusy = false;
     }
+
+    // A subcategory is shown under its parent, e.g. "Kunder › Installationer", so equal names stay apart.
+    private string CategoryLabel(PlannableCategoryResponse category) =>
+        category.ParentId is Guid parentId && categories.FirstOrDefault(item => item.Id == parentId) is { } parent
+            ? $"{parent.Name} › {category.Name}"
+            : category.Name;
 
     private string ReviewerNames(PlannableCategoryResponse category)
     {

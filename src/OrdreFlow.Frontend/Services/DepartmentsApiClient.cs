@@ -9,6 +9,11 @@ public sealed class DepartmentsApiClient(HttpClient httpClient)
         ApiResponse.ReadAsync<ItemsResponse<DepartmentResponse>>(
             () => httpClient.GetAsync("api/departments", cancellationToken), cancellationToken);
 
+    /// <summary>Every department by name, for choosing who can see a category. Managers and administrators only.</summary>
+    public Task<ApiResult<ItemsResponse<DepartmentOptionResponse>>> GetDepartmentOptionsAsync(CancellationToken cancellationToken = default) =>
+        ApiResponse.ReadAsync<ItemsResponse<DepartmentOptionResponse>>(
+            () => httpClient.GetAsync("api/departments/options", cancellationToken), cancellationToken);
+
     public Task<ApiResult<ItemsResponse<DepartmentPersonResponse>>> GetManagedEmployeesAsync(CancellationToken cancellationToken = default) =>
         ApiResponse.ReadAsync<ItemsResponse<DepartmentPersonResponse>>(
             () => httpClient.GetAsync("api/departments/managed-employees", cancellationToken), cancellationToken);
