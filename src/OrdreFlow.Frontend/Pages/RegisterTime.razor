@@ -46,6 +46,7 @@
                         <span class="d-block">Arbejdsopgavens detaljer er ikke længere tilgængelige.</span>
                     }
                 </div>
+                @AssignmentPlan(selectedWork)
             }
             else
             {
@@ -98,6 +99,7 @@
                             <p id="work-item-hint" class="field-hint">@chosen.Description</p>
                         }
                     </div>
+                    @AssignmentPlan(SelectedWorkItem)
                 }
             }
 
@@ -301,6 +303,34 @@
             submitError = Errors(result);
         isSubmitting = false;
     }
+
+    // The manager's plan for the employee's own assignment, shown read-only (FR-22).
+    private static RenderFragment AssignmentPlan(AccessibleWorkResponse? work) => __builder =>
+    {
+        if (work is not { AssignedToMe: true } || (work.ExpectedHours is null && work.ExpectedDeadline is null))
+            return;
+
+        <div class="assignment-plan" role="group" aria-label="Planlagt af din leder">
+            @if (work.ExpectedHours is { } hours)
+            {
+                <div class="form-field">
+                    <label for="expected-hours">Forventet tid</label>
+                    <input id="expected-hours" class="form-control" type="text" readonly
+                           value="@AssignmentPlanFormat.Hours(hours)" />
+                </div>
+            }
+            @if (work.ExpectedDeadline is { } deadline)
+            {
+                var overdue = AssignmentPlanFormat.IsOverdue(deadline);
+                <div class="form-field">
+                    <label for="expected-deadline">Deadline</label>
+                    <input id="expected-deadline" class="form-control @(overdue ? "overdue" : null)" type="text" readonly
+                           value="@(AssignmentPlanFormat.Deadline(deadline) + (overdue ? " (overskredet)" : ""))" />
+                </div>
+            }
+            <p class="field-hint">Sat af din leder og kan ikke ændres her.</p>
+        </div>
+    };
 
     private static string Errors<T>(ApiResult<T> result) => string.Join(" ", result.Errors.Select(item => item.Message));
 

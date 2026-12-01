@@ -45,6 +45,18 @@
                 <dt>Tildeling</dt>
                 <dd>@(work.AssignedToMe ? "Tildelt dig" : "Kun synlig for tildelte medarbejdere")</dd>
             }
+            @if (work.AssignedToMe && work.ExpectedHours is { } hours)
+            {
+                <dt>Forventet tid</dt>
+                <dd>@AssignmentPlanFormat.Hours(hours)</dd>
+            }
+            @if (work.AssignedToMe && work.ExpectedDeadline is { } deadline)
+            {
+                <dt>Deadline</dt>
+                <dd class="@(AssignmentPlanFormat.IsOverdue(deadline) ? "task-details-overdue" : null)">
+                    <time datetime="@deadline.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)">@AssignmentPlanFormat.Deadline(deadline)</time>@(AssignmentPlanFormat.IsOverdue(deadline) ? " (overskredet)" : "")
+                </dd>
+            }
         </dl>
     }
 </section>

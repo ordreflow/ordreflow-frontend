@@ -300,3 +300,26 @@
         padding: 1rem 2rem 1.5rem;
     }
 }
+
+/* Expected hours and deadline from the manager: visible but locked */
+.assignment-plan {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0 0.75rem;
+    margin-top: 0.85rem;
+}
+
+    .assignment-plan .field-hint {
+        grid-column: 1 / -1;
+        margin-top: 0;
+    }
+
+    .assignment-plan input[readonly] {
+        background-color: var(--of-surface-alt);
+        cursor: not-allowed;
+    }
+
+    .assignment-plan input.overdue {
+        color: var(--of-danger);
+        font-weight: 600;
+    }
