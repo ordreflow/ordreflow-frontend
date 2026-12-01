@@ -190,6 +190,17 @@
                 }
                 <button class="btn btn-outline-primary mt-2" type="button" @onclick="SavePermissionsAsync">Gem tilladelser</button>
             </fieldset>
+            <fieldset class="admin-section" disabled="@isBusy">
+                <legend class="section-title">Adgangskode</legend>
+                <div class="form-field">
+                    <label for="edit-password">Ny adgangskode</label>
+                    <input id="edit-password" class="form-control" type="password" autocomplete="new-password"
+                           @bind="newPassword" @bind:event="oninput" />
+                </div>
+                <p class="muted">Den gamle adgangskode holder op med at virke, og en eventuel spærring efter forkerte forsøg ophæves.</p>
+                <button class="btn btn-outline-primary mt-2" type="button" disabled="@string.IsNullOrWhiteSpace(newPassword)"
+                        @onclick="SavePasswordAsync">Skift adgangskode</button>
+            </fieldset>
             <p class="mt-3"><a href="/departments">Administrer afdelingstilknytninger</a></p>
             @if (selectedEmployee.Status == "Active")
             {
@@ -228,6 +239,7 @@
     private readonly HashSet<string> selectedPermissions = new(StringComparer.OrdinalIgnoreCase);
     private EmployeeCreateForm createForm = new();
     private EmployeeEditForm editForm = new();
+    private string newPassword = "";
     private string search = "";
     private string permissionFilter = "";
     private string? loadError;
@@ -301,6 +313,7 @@
         selectedEmployee = null;
         dialogError = dialogNotice = null;
         confirmDeactivate = false;
+        newPassword = "";
     }
 
     private void SetSelected(EmployeeResponse employee)
@@ -316,6 +329,7 @@
         if (isBusy) return;
         dialogOpen = false;
         createForm.Password = "";
+        newPassword = "";
     }
 
     private async Task CreateAsync()
@@ -350,6 +364,14 @@
         () => EmployeesApi.SetPermissionsAsync(selectedEmployee!.Id,
             new SetEmployeePermissionsRequest(selectedPermissions.ToArray())),
         "Tilladelserne er opdateret.");
+
+    private async Task SavePasswordAsync()
+    {
+        await WriteAsync(
+            () => EmployeesApi.SetPasswordAsync(selectedEmployee!.Id, new SetEmployeePasswordRequest(newPassword)),
+            "Adgangskoden er ændret.");
+        if (dialogError is null) newPassword = "";
+    }
 
     private Task SetActiveAsync(bool active) => WriteAsync(
         () => active ? EmployeesApi.ActivateAsync(selectedEmployee!.Id) : EmployeesApi.DeactivateAsync(selectedEmployee!.Id),
