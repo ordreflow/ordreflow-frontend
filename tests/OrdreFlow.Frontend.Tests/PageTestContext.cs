@@ -18,10 +18,16 @@ public abstract class PageTestContext : TestContext
     protected PageTestContext()
     {
         JSInterop.SetupVoid("localStorage.setItem", _ => true).SetVoidResult();
+        JSInterop.SetupVoid("localStorage.removeItem", _ => true).SetVoidResult();
+        JSInterop.Setup<bool>("offlineTime.isOnline", _ => true).SetResult(true);
         Services.AddSingleton(new HttpClient(Api) { BaseAddress = new Uri("https://localhost/") });
         Services.AddScoped<AuthState>();
         Services.AddScoped<EmployeesApiClient>();
         Services.AddScoped<WorkItemsApiClient>();
+        Services.AddSingleton<MemoryOfflineStore>();
+        Services.AddSingleton<IOfflineStore>(sp => sp.GetRequiredService<MemoryOfflineStore>());
+        Services.AddScoped<OfflineWorkCatalog>();
+        Services.AddScoped<OfflineTimeEntries>();
         Services.AddScoped<WorkPlanningApiClient>();
         Services.AddScoped<DepartmentsApiClient>();
         Services.AddScoped<ExportsApiClient>();
@@ -31,7 +37,7 @@ public abstract class PageTestContext : TestContext
     protected sealed class TestApi : HttpMessageHandler
     {
         private readonly Dictionary<(HttpMethod, string), Func<HttpResponseMessage>> responses = new();
-        public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
+        public List<(HttpMethod Method, string Path, string? Body, string? IdempotencyKey)> Requests { get; } = [];
 
         // Full path with query string, for endpoints whose parameters are in the query.
         public List<string> RequestUris { get; } = [];
@@ -69,6 +75,9 @@ public abstract class PageTestContext : TestContext
                 Content = JsonContent.Create(new[] { error })
             };
 
+        public void Offline(HttpMethod method, string path) =>
+            responses[(method, path)] = () => throw new HttpRequestException("Disconnected");
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -76,7 +85,8 @@ public abstract class PageTestContext : TestContext
             var body = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add((request.Method, path, body));
+            Requests.Add((request.Method, path, body,
+                request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
             RequestUris.Add(request.RequestUri.PathAndQuery);
             if (!responses.TryGetValue((request.Method, path), out var respond))
                 throw new InvalidOperationException($"Unexpected API request: {request.Method} {path}");

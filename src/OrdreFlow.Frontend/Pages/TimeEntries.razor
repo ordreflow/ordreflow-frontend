@@ -1,7 +1,9 @@
 @page "/time-entries"
 @using System.Globalization
 @inject ITimeEntriesApiClient TimeEntriesApi
-@inject WorkItemsApiClient WorkItemsApi
+@inject OfflineWorkCatalog WorkCatalog
+@inject OfflineTimeEntries OfflineTime
+@implements IDisposable
 
 <PageTitle>Mine registreringer | OrdreFlow</PageTitle>
 
@@ -17,6 +19,13 @@
     {
         <p class="alert alert-warning" role="alert">Arbejdsopgavenavne kunne ikke hentes: @catalogError</p>
     }
+    @if (PendingThisWeek.Count > 0)
+    {
+        <div class="alert alert-info" role="status">
+            Gemt på enheden: @PendingThisWeek.Count venter på synkronisering.
+            <span>De er ikke medregnet i ugens bekræftede total.</span>
+        </div>
+    }
     @if (isLoading)
     {
         <p role="status">Henter tidsregistreringer...</p>
@@ -28,7 +37,7 @@
     }
     else if (entries.Count == 0)
     {
-        <p>Ingen tidsregistreringer denne uge. <a href="/register-time">Registrer tid</a>.</p>
+        <p>Ingen bekræftede tidsregistreringer denne uge. <a href="/register-time">Registrer tid</a>.</p>
     }
     else
     {
@@ -104,6 +113,9 @@
     private DateTime weekStart = StartOfWeek(DateTime.Today);
     private IReadOnlyList<TimeEntryResponse> entries = [];
     private IReadOnlyList<AccessibleWorkResponse> workItems = [];
+    private IReadOnlyList<PendingTimeEntry> pendingEntries = [];
+    private IReadOnlyList<PendingTimeEntry> PendingThisWeek => pendingEntries
+        .Where(entry => entry.Request.Date.Date >= weekStart && entry.Request.Date.Date <= weekStart.AddDays(6)).ToArray();
     private readonly Dictionary<Guid, ReviewState> reviewStates = [];
     private bool isLoading = true;
     private string? error;
@@ -112,13 +124,30 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var catalog = await WorkItemsApi.GetAccessibleAsync();
+        OfflineTime.Changed += OnPendingChanged;
+        await LoadPendingAsync();
+        var catalog = await WorkCatalog.GetAsync();
         if (catalog.IsSuccess)
-            workItems = catalog.Value!.Items;
+            workItems = catalog.Items;
         else
             catalogError = string.Join(" ", catalog.Errors.Select(item => item.Message));
         await LoadWeekAsync();
     }
+
+    private void OnPendingChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadPendingAsync();
+        await LoadWeekAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadPendingAsync()
+    {
+        try { pendingEntries = await OfflineTime.GetPendingAsync(); }
+        catch (Microsoft.JSInterop.JSException) { pendingEntries = []; }
+    }
+
+    public void Dispose() => OfflineTime.Changed -= OnPendingChanged;
 
     private async Task ChangeWeek(int weeks)
     {

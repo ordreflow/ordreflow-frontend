@@ -1,6 +1,6 @@
 @page "/work-items"
 @page "/tasks"
-@inject WorkItemsApiClient WorkItemsApi
+@inject OfflineWorkCatalog WorkCatalog
 @inject AuthState AuthState
 @inject NavigationManager Navigation
 
@@ -30,29 +30,36 @@
         <p class="alert alert-danger" role="alert">@error</p>
         <button class="btn btn-outline-primary" @onclick="LoadAsync">Prøv igen</button>
     }
-    else if (workItems.Count == 0)
-    {
-        <p class="empty-state">Der er ikke noget arbejde tilgængeligt.</p>
-    }
     else
     {
-        <ul class="task-list">
-            @foreach (var work in FilteredWork)
-            {
-                <li @key="work.Id">
-                    <button class="task-card" type="button" @onclick="() => OpenWorkItem(work.Id)">
-                        <span class="task-order">@work.DepartmentName · @work.CategoryName</span>
-                        <strong class="task-title">@work.Name</strong>
-                        <span class="task-description">@work.Kind@(work.AssignedToMe ? " · Tildelt dig" : "")</span>
-                        @if (!string.IsNullOrWhiteSpace(work.Description))
-                        {
-                            <span class="task-description">@work.Description</span>
-                        }
-                        <span class="task-chevron" aria-hidden="true"><NavIcon Name="chevron-right" /></span>
-                    </button>
-                </li>
-            }
-        </ul>
+        @if (isCached)
+        {
+            <p class="alert alert-info" role="status">Viser gemte arbejdsopgaver. Listen opdateres ved næste hentning med forbindelse.</p>
+        }
+        @if (workItems.Count == 0)
+        {
+            <p class="empty-state">Der er ikke noget arbejde tilgængeligt.</p>
+        }
+        else
+        {
+            <ul class="task-list">
+                @foreach (var work in FilteredWork)
+                {
+                    <li @key="work.Id">
+                        <button class="task-card" type="button" @onclick="() => OpenWorkItem(work.Id)">
+                            <span class="task-order">@work.DepartmentName · @work.CategoryName</span>
+                            <strong class="task-title">@work.Name</strong>
+                            <span class="task-description">@work.Kind@(work.AssignedToMe ? " · Tildelt dig" : "")</span>
+                            @if (!string.IsNullOrWhiteSpace(work.Description))
+                            {
+                                <span class="task-description">@work.Description</span>
+                            }
+                            <span class="task-chevron" aria-hidden="true"><NavIcon Name="chevron-right" /></span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
     }
 </section>
 
@@ -61,6 +68,7 @@
     private string search = "";
     private bool isLoading = true;
     private string? error;
+    private bool isCached;
 
     private IEnumerable<AccessibleWorkResponse> FilteredWork =>
         workItems.Where(item =>
@@ -79,9 +87,12 @@
     {
         isLoading = true;
         error = null;
-        var result = await WorkItemsApi.GetAccessibleAsync();
+        var result = await WorkCatalog.GetAsync();
         if (result.IsSuccess)
-            workItems = result.Value!.Items;
+        {
+            workItems = result.Items;
+            isCached = result.IsCached;
+        }
         else
             error = string.Join(" ", result.Errors.Select(item => item.Message));
         isLoading = false;

@@ -26,6 +26,7 @@ public interface ITimeEntriesApiClient
 
     Task<ApiResult<bool>> CreateAsync(
         CreateTimeEntryRequest request,
+        Guid? clientRequestId = null,
         CancellationToken cancellationToken = default);
 
     Task<ApiResult<bool>> UpdateAsync(

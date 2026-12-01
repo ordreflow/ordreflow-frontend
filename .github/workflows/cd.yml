@@ -14,6 +14,9 @@ permissions:
 jobs:
   publish:
     name: Build and publish frontend image
+    concurrency:
+      group: frontend-publish-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     if: >-
       ${{
         github.event.workflow_run.conclusion == 'success' &&

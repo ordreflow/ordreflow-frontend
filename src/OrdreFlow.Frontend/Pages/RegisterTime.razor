@@ -1,7 +1,9 @@
 @page "/register-time"
 @page "/register-time/{EntryId:guid}"
 @inject WorkItemsApiClient WorkItemsApi
+@inject OfflineWorkCatalog WorkCatalog
 @inject ITimeEntriesApiClient TimeEntriesApi
+@inject OfflineTimeEntries OfflineTime
 @inject TimeEntrySaveNotice SaveNotice
 @inject NavigationManager Navigation
 
@@ -25,6 +27,10 @@
     }
     else
     {
+        @if (isCached && !IsEdit)
+        {
+            <p class="alert alert-info" role="status">Viser gemte arbejdsopgaver. Registreringer gemmes på enheden, hvis serveren ikke kan nås.</p>
+        }
         <EditForm Model="form" OnValidSubmit="SaveAsync">
             <DataAnnotationsValidator />
             @if (IsEdit)
@@ -160,6 +166,7 @@
     private Guid? currentTaskId;
     private bool isLoading = true;
     private bool isSubmitting;
+    private bool isCached;
     private string? loadError;
     private string? submitError;
 
@@ -242,14 +249,15 @@
         }
         else
         {
-            var result = await WorkItemsApi.GetAccessibleAsync();
+            var result = await WorkCatalog.GetAsync();
             if (result.IsSuccess)
             {
-                workItems = result.Value!.Items;
+                workItems = result.Items;
+                isCached = result.IsCached;
                 SelectOnlyCategory();
             }
             else
-                loadError = Errors(result);
+                loadError = string.Join(" ", result.Errors.Select(item => item.Message));
         }
         isLoading = false;
     }
@@ -263,13 +271,31 @@
         // DateTime.Today is local browser time and would be sent with a UTC offset, which the
         // server converts to the previous day. Send a plain calendar date instead.
         var date = DateTime.SpecifyKind(form.Date.Date, DateTimeKind.Unspecified);
-        var result = IsEdit
-            ? await TimeEntriesApi.UpdateAsync(EntryId!.Value, new UpdateTimeEntryRequest(date, hours, form.Comment))
-            : await TimeEntriesApi.CreateAsync(new CreateTimeEntryRequest(id, date, hours, form.Comment));
+        var requestId = Guid.NewGuid();
+        ApiResult<bool> result;
+        if (IsEdit)
+            result = await TimeEntriesApi.UpdateAsync(EntryId!.Value, new UpdateTimeEntryRequest(date, hours, form.Comment));
+        else if (await OfflineTime.IsOfflineAsync())
+            result = ApiResult<bool>.Failure([new ApiError("network_error", "Ingen forbindelse.")]);
+        else
+            result = await TimeEntriesApi.CreateAsync(new CreateTimeEntryRequest(id, date, hours, form.Comment), requestId);
         if (result.IsSuccess)
         {
             SaveNotice.Set(IsEdit ? "Ændringerne er gemt." : "Tiden er registreret.");
             Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+        else if (!IsEdit && result.Errors.Any(error => error.Code is "network_error" or "timeout" or "server_unavailable"))
+        {
+            try
+            {
+                await OfflineTime.QueueAsync(new CreateTimeEntryRequest(id, date, hours, form.Comment), requestId);
+                SaveNotice.Set("Tiden er gemt på enheden og venter på synkronisering.");
+                Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+            catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException)
+            {
+                submitError = "Kunne ikke gemme registreringen på enheden. Prøv igen, når der er forbindelse.";
+            }
         }
         else
             submitError = Errors(result);

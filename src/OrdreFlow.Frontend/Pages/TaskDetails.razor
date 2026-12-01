@@ -1,6 +1,7 @@
 @page "/work-items/{Id:guid}"
 @page "/tasks/{Id:guid}"
 @inject WorkItemsApiClient WorkItemsApi
+@inject OfflineWorkCatalog WorkCatalog
 
 <PageTitle>Arbejdsopgave | OrdreFlow</PageTitle>
 
@@ -22,6 +23,10 @@
     }
     else if (work is not null)
     {
+        @if (isCached)
+        {
+            <p class="alert alert-info" role="status">Viser gemt arbejdsopgave.</p>
+        }
         <dl class="task-details">
             <dt>Afdeling</dt>
             <dd>@work.DepartmentName</dd>
@@ -49,6 +54,7 @@
 
     private AccessibleWorkResponse? work;
     private bool isLoading = true;
+    private bool isCached;
     private string? error;
 
     protected override Task OnParametersSetAsync() => LoadAsync();
@@ -58,9 +64,17 @@
         isLoading = true;
         error = null;
         work = null;
+        isCached = false;
         var result = await WorkItemsApi.GetAsync(Id);
         if (result.IsSuccess)
             work = result.Value;
+        else if (result.Errors.Any(item => item.Code is "network_error" or "timeout" or "server_unavailable"))
+        {
+            work = (await WorkCatalog.GetCachedAsync())?.FirstOrDefault(item => item.Id == Id);
+            isCached = work is not null;
+            if (work is null)
+                error = string.Join(" ", result.Errors.Select(item => item.Message));
+        }
         else
             error = string.Join(" ", result.Errors.Select(item => item.Message));
         isLoading = false;
