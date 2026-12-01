@@ -45,9 +45,19 @@ public sealed class TimeEntriesApiClient(HttpClient httpClient) : ITimeEntriesAp
 
     public Task<ApiResult<bool>> CreateAsync(
         CreateTimeEntryRequest request,
+        Guid? clientRequestId = null,
         CancellationToken cancellationToken = default) =>
         ApiResponse.WriteAsync(
-            () => httpClient.PostAsJsonAsync("api/time_entries", request, cancellationToken), cancellationToken);
+            async () =>
+            {
+                using var message = new HttpRequestMessage(HttpMethod.Post, "api/time_entries")
+                {
+                    Content = JsonContent.Create(request)
+                };
+                if (clientRequestId is Guid id)
+                    message.Headers.TryAddWithoutValidation("Idempotency-Key", id.ToString("D"));
+                return await httpClient.SendAsync(message, cancellationToken);
+            }, cancellationToken);
 
     public Task<ApiResult<bool>> UpdateAsync(
         Guid id,

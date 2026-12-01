@@ -2,8 +2,9 @@
 @using System.Globalization
 @implements IDisposable
 @inject ITimeEntriesApiClient TimeEntriesApi
-@inject WorkItemsApiClient WorkItemsApi
-@inject EmployeesApiClient EmployeesApi
+@inject OfflineWorkCatalog WorkCatalog
+@inject OfflineTimeEntries OfflineTime
+@inject AuthState AuthState
 @inject TimeEntrySaveNotice SaveNotice
 @inject NavigationManager Navigation
 
@@ -29,6 +30,10 @@
             {
                 <p class="validation-message" role="alert">@catalogError</p>
                 <button type="button" class="btn btn-outline-primary mt-2" @onclick="LoadCatalogAsync">Prøv igen</button>
+            }
+            else if (catalogCached)
+            {
+                <p class="alert alert-info" role="status">Viser gemte arbejdsopgaver.</p>
             }
         </div>
 
@@ -124,11 +129,39 @@
                 }
             }
         </div>
+        @if (pendingEntries.Count > 0)
+        {
+            <section class="of-card mt-3" aria-label="Registreringer, der venter på synkronisering">
+                <h2 class="h5">Gemt på enheden · @pendingEntries.Count venter</h2>
+                <p>Disse timer er endnu ikke bekræftet af serveren.</p>
+                @if (pendingError is not null)
+                {
+                    <p class="validation-message" role="alert">@pendingError</p>
+                }
+                <ul class="entry-list">
+                    @foreach (var entry in pendingEntries.OrderBy(item => item.QueuedAt))
+                    {
+                        <li class="entry" @key="entry.Id">
+                            <strong>@WorkName(entry.Request.TaskId)</strong>
+                            <span> · @FormatShortDate(entry.Request.Date) · @FormatHours(entry.Request.Hours) t</span>
+                            @if (entry.SyncError is not null)
+                            {
+                                <p class="validation-message" role="alert">Kunne ikke synkronisere: @entry.SyncError</p>
+                                <button type="button" class="btn btn-outline-primary" @onclick="() => RetryPendingAsync(entry.Id)">Prøv igen</button>
+                            }
+                            <button type="button" class="btn btn-outline-secondary" @onclick="() => DiscardPendingAsync(entry.Id)">
+                                @(confirmDiscard == entry.Id ? "Bekræft sletning" : "Slet fra enheden")
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
     </section>
 
     <aside class="dashboard-side">
         <div class="total-card">
-            <span class="total-label">Total for ugen</span>
+            <span class="total-label">Bekræftet total for ugen</span>
             <span class="total-value">@(isLoading || loadError is not null ? "–" : FormatHours(WeekTotal)) <small>timer</small></span>
         </div>
         <div class="register-bar">
@@ -202,10 +235,14 @@
     private TimeEntryResponse? detailsEntry;
     private IReadOnlyList<TimeEntryResponse> entries = [];
     private IReadOnlyList<AccessibleWorkResponse> workItems = [];
+    private IReadOnlyList<PendingTimeEntry> pendingEntries = [];
+    private Guid? confirmDiscard;
+    private bool catalogCached;
     private string? employeeName;
     private string? loadError;
     private string? catalogError;
     private string? detailsError;
+    private string? pendingError;
     private string? notice;
     private CancellationTokenSource? noticeTimeout;
     private bool isLoading = true;
@@ -214,22 +251,22 @@
     private int loadVersion;
 
     private decimal WeekTotal => entries.Sum(entry => entry.Hours);
-
     protected override async Task OnInitializedAsync()
     {
+        OfflineTime.Changed += OnPendingChanged;
         notice = SaveNotice.Take();
-        var me = await EmployeesApi.GetMeAsync();
-        if (me.IsSuccess)
-            employeeName = me.Value!.Name;
+        await LoadPendingAsync();
+        employeeName = AuthState.User?.Name;
         await LoadCatalogAsync();
     }
 
     private async Task LoadCatalogAsync()
     {
-        var result = await WorkItemsApi.GetAccessibleAsync();
+        var result = await WorkCatalog.GetAsync();
         if (result.IsSuccess)
         {
-            workItems = result.Value!.Items;
+            workItems = result.Items;
+            catalogCached = result.IsCached;
             catalogError = null;
         }
         else
@@ -282,8 +319,54 @@
 
     public void Dispose()
     {
+        OfflineTime.Changed -= OnPendingChanged;
         noticeTimeout?.Cancel();
         noticeTimeout?.Dispose();
+    }
+
+    private void OnPendingChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadPendingAsync();
+        await LoadWeekAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadPendingAsync()
+    {
+        try { pendingEntries = await OfflineTime.GetPendingAsync(); }
+        catch (Microsoft.JSInterop.JSException) { pendingEntries = []; }
+    }
+
+    private async Task DiscardPendingAsync(Guid id)
+    {
+        if (confirmDiscard != id)
+        {
+            confirmDiscard = id;
+            return;
+        }
+        try
+        {
+            await OfflineTime.DiscardAsync(id);
+            pendingError = null;
+        }
+        catch (Microsoft.JSInterop.JSException)
+        {
+            pendingError = "Kunne ikke slette registreringen fra enheden. Prøv igen.";
+        }
+        confirmDiscard = null;
+    }
+
+    private async Task RetryPendingAsync(Guid id)
+    {
+        try
+        {
+            await OfflineTime.RetryAsync(id);
+            pendingError = null;
+        }
+        catch (Microsoft.JSInterop.JSException)
+        {
+            pendingError = "Kunne ikke opdatere registreringen på enheden. Prøv igen.";
+        }
     }
 
     private async Task LoadWeekAsync()

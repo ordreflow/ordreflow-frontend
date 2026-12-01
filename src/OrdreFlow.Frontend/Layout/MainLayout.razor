@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject AuthState AuthState
 @inject EmployeesApiClient EmployeesApi
+@inject OfflineTimeEntries OfflineTime
 @inject NavigationManager Navigation
 
 <div class="page">
@@ -61,7 +62,21 @@
 
         await AuthState.InitializeAsync();
         if (AuthState.IsAuthenticated)
-            await LoadProfileAsync();
+        {
+            // A previously loaded profile lets the PWA open without a profile request when offline.
+            isReady = AuthState.User is not null;
+            if (isReady)
+            {
+                await OfflineTime.StartAsync();
+                _ = InvokeAsync(async () =>
+                {
+                    await LoadProfileAsync();
+                    StateHasChanged();
+                });
+            }
+            else
+                await LoadProfileAsync();
+        }
         else
             isReady = RedirectIfSignedOut();
     }
@@ -72,13 +87,17 @@
         var result = await EmployeesApi.GetMeAsync();
         if (!result.IsSuccess)
         {
-            isReady = false;
-            profileError = string.Join(" ", result.Errors.Select(item => item.Message));
+            if (AuthState.User is null)
+            {
+                isReady = false;
+                profileError = string.Join(" ", result.Errors.Select(item => item.Message));
+            }
             return;
         }
 
         await AuthState.SetUserAsync(result.Value!);
         isReady = RedirectIfSignedOut();
+        if (isReady) await OfflineTime.StartAsync();
     }
 
     // Every page behind this layout requires a signed-in user; the login page uses its own layout.
