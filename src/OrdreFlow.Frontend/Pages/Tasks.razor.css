@@ -110,6 +110,18 @@
     color: var(--of-muted);
 }
 
+.task-plan {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.task-plan-overdue {
+    color: var(--of-danger);
+}
+
 .task-chevron {
     position: absolute;
     right: 1rem;

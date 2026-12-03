@@ -50,6 +50,21 @@
                             <span class="task-order">@work.DepartmentName · @work.CategoryName</span>
                             <strong class="task-title">@work.Name</strong>
                             <span class="task-description">@work.Kind@(work.AssignedToMe ? " · Tildelt dig" : "")</span>
+                            @if (work.AssignedToMe && (work.ExpectedHours is not null || work.ExpectedDeadline is not null))
+                            {
+                                <span class="task-plan">
+                                    @if (work.ExpectedHours is { } hours)
+                                    {
+                                        <span>Forventet: @AssignmentPlanFormat.Hours(hours)</span>
+                                    }
+                                    @if (work.ExpectedDeadline is { } deadline)
+                                    {
+                                        <span class="@(AssignmentPlanFormat.IsOverdue(deadline) ? "task-plan-overdue" : null)">
+                                            Deadline: <time datetime="@deadline.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)">@AssignmentPlanFormat.Deadline(deadline)</time>@(AssignmentPlanFormat.IsOverdue(deadline) ? " (overskredet)" : "")
+                                        </span>
+                                    }
+                                </span>
+                            }
                             @if (!string.IsNullOrWhiteSpace(work.Description))
                             {
                                 <span class="task-description">@work.Description</span>

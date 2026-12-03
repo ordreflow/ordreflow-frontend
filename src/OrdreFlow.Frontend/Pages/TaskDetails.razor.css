@@ -25,6 +25,11 @@
     white-space: pre-line;
 }
 
+.task-details-overdue {
+    color: var(--of-danger);
+    font-weight: 600;
+}
+
 .task-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
