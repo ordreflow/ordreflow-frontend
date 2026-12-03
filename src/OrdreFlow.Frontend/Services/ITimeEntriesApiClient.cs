@@ -24,6 +24,10 @@ public interface ITimeEntriesApiClient
         Guid timeEntryId,
         CancellationToken cancellationToken = default);
 
+    Task<ApiResult<GetTimeEntryAuditsResponse>> GetAuditsAsync(
+        Guid timeEntryId,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResult<bool>> CreateAsync(
         CreateTimeEntryRequest request,
         Guid? clientRequestId = null,

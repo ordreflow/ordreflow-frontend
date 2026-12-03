@@ -41,6 +41,20 @@ public sealed record ViewTimeEntriesRequest(
 public sealed record ViewTimeEntriesResponse(
     IReadOnlyCollection<TimeEntryResponse> Items);
 
+public sealed record TimeEntryAuditResponse(
+    Guid Id,
+    Guid TimeEntryId,
+    Guid ActorId,
+    DateTime AuditTime,
+    string Status,
+    Guid TaskId,
+    DateOnly WorkDate,
+    decimal Duration,
+    string Description,
+    Guid? ClosedBy);
+
+public sealed record GetTimeEntryAuditsResponse(IReadOnlyCollection<TimeEntryAuditResponse> Items);
+
 public sealed record WeeklyTotalResponse(
     DateOnly FromDate,
     DateOnly ToDate,

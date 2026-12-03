@@ -43,6 +43,12 @@ public sealed class TimeEntriesApiClient(HttpClient httpClient) : ITimeEntriesAp
         ApiResponse.ReadAsync<ViewTimeEntryReviewsResponse>(
             () => httpClient.GetAsync($"api/time_entries/{timeEntryId:D}/reviews", cancellationToken), cancellationToken);
 
+    public Task<ApiResult<GetTimeEntryAuditsResponse>> GetAuditsAsync(
+        Guid timeEntryId,
+        CancellationToken cancellationToken = default) =>
+        ApiResponse.ReadAsync<GetTimeEntryAuditsResponse>(
+            () => httpClient.GetAsync($"api/time_entries/{timeEntryId:D}/audits", cancellationToken), cancellationToken);
+
     public Task<ApiResult<bool>> CreateAsync(
         CreateTimeEntryRequest request,
         Guid? clientRequestId = null,
