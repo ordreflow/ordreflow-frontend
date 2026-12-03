@@ -61,6 +61,12 @@
                     }
                     <div class="entry-actions">
                         <button class="btn btn-outline-secondary" type="button"
+                                aria-expanded="@IsTimelineExpanded(entry.Id)"
+                                aria-controls="@($"timeline-{entry.Id:N}")"
+                                @onclick="() => ToggleTimelineAsync(entry.Id)">
+                            @(IsTimelineExpanded(entry.Id) ? "Skjul tidslinje" : "Vis tidslinje")
+                        </button>
+                        <button class="btn btn-outline-secondary" type="button"
                                 aria-expanded="@IsExpanded(entry.Id)"
                                 @onclick="() => ToggleReviewsAsync(entry.Id)">
                             @(IsExpanded(entry.Id) ? "Skjul vurderinger" : "Vis vurderinger")
@@ -70,6 +76,44 @@
                             <a class="btn btn-outline-primary" href="@($"/register-time/{entry.Id:D}")">Rediger</a>
                         }
                     </div>
+                    @if (IsTimelineExpanded(entry.Id))
+                    {
+                        var timeline = timelineStates[entry.Id];
+                        <section class="entry-timeline" id="@($"timeline-{entry.Id:N}")" aria-label="Tidslinje">
+                            <h2>Tidslinje</h2>
+                            @if (timeline.IsLoading)
+                            {
+                                <p role="status">Henter tidslinje...</p>
+                            }
+                            else if (timeline.Error is not null)
+                            {
+                                <p class="validation-message" role="alert">@timeline.Error</p>
+                                <button type="button" class="btn btn-outline-primary" @onclick="() => LoadTimelineAsync(entry.Id, timeline)">Prøv igen</button>
+                            }
+                            else if (timeline.Items.Count == 0)
+                            {
+                                <p class="muted">Ingen historik for denne registrering.</p>
+                            }
+                            else
+                            {
+                                <ol class="timeline-list">
+                                    @foreach (var audit in timeline.Items)
+                                    {
+                                        <li class="timeline-item" @key="audit.Id">
+                                            <strong>@StatusLabel(audit.Status)</strong>
+                                            <time datetime="@audit.AuditTime.ToUniversalTime().ToString("O")">@audit.AuditTime.ToLocalTime().ToString("g", CultureInfo.GetCultureInfo("da-DK"))</time>
+                                            <span>@WorkName(audit.TaskId)</span>
+                                            <span>Arbejdsdato: @audit.WorkDate.ToString("d/M/yyyy", CultureInfo.GetCultureInfo("da-DK")) · @FormatHours(audit.Duration) timer</span>
+                                            @if (!string.IsNullOrWhiteSpace(audit.Description))
+                                            {
+                                                <span class="entry-comment">@audit.Description</span>
+                                            }
+                                        </li>
+                                    }
+                                </ol>
+                            }
+                        </section>
+                    }
                     @if (IsExpanded(entry.Id))
                     {
                         var state = reviewStates[entry.Id];
@@ -117,6 +161,7 @@
     private IReadOnlyList<PendingTimeEntry> PendingThisWeek => pendingEntries
         .Where(entry => entry.Request.Date.Date >= weekStart && entry.Request.Date.Date <= weekStart.AddDays(6)).ToArray();
     private readonly Dictionary<Guid, ReviewState> reviewStates = [];
+    private readonly Dictionary<Guid, TimelineState> timelineStates = [];
     private bool isLoading = true;
     private string? error;
     private string? catalogError;
@@ -166,8 +211,12 @@
         {
             entries = result.Value!.Items.ToArray();
             reviewStates.Clear();
+            timelineStates.Clear();
             foreach (var entry in entries)
+            {
                 reviewStates[entry.Id] = new ReviewState();
+                timelineStates[entry.Id] = new TimelineState();
+            }
         }
         else
         {
@@ -178,6 +227,33 @@
     }
 
     private bool IsExpanded(Guid id) => reviewStates.TryGetValue(id, out var state) && state.IsExpanded;
+
+    private bool IsTimelineExpanded(Guid id) => timelineStates.TryGetValue(id, out var state) && state.IsExpanded;
+
+    private async Task ToggleTimelineAsync(Guid id)
+    {
+        if (!timelineStates.TryGetValue(id, out var state)) return;
+        state.IsExpanded = !state.IsExpanded;
+        if (state.IsExpanded && !state.HasLoaded)
+            await LoadTimelineAsync(id, state);
+    }
+
+    private async Task LoadTimelineAsync(Guid id, TimelineState state)
+    {
+        if (state.IsLoading) return;
+        state.IsLoading = true;
+        state.Error = null;
+        var result = await TimeEntriesApi.GetAuditsAsync(id);
+        if (!timelineStates.TryGetValue(id, out var current) || !ReferenceEquals(current, state)) return;
+        state.IsLoading = false;
+        if (result.IsSuccess)
+        {
+            state.Items = result.Value!.Items.ToArray();
+            state.HasLoaded = true;
+        }
+        else
+            state.Error = string.Join(" ", result.Errors.Select(item => item.Message));
+    }
 
     private async Task ToggleReviewsAsync(Guid id)
     {
@@ -216,6 +292,7 @@
         "Approved" => "Godkendt",
         "Rejected" => "Returneret",
         "Closed" => "Afsluttet",
+        "Deleted" => "Slettet",
         _ => status
     };
 
@@ -229,5 +306,14 @@
         public bool HasLoaded { get; set; }
         public string? Error { get; set; }
         public IReadOnlyList<TimeEntryReviewResponse> Items { get; set; } = [];
+    }
+
+    private sealed class TimelineState
+    {
+        public bool IsExpanded { get; set; }
+        public bool IsLoading { get; set; }
+        public bool HasLoaded { get; set; }
+        public string? Error { get; set; }
+        public IReadOnlyList<TimeEntryAuditResponse> Items { get; set; } = [];
     }
 }
