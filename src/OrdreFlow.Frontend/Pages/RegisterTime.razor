@@ -1,6 +1,7 @@
 @page "/register-time"
 @page "/register-time/{EntryId:guid}"
 @inject WorkItemsApiClient WorkItemsApi
+@inject RegistrationPeriodApiClient PeriodApi
 @inject OfflineWorkCatalog WorkCatalog
 @inject ITimeEntriesApiClient TimeEntriesApi
 @inject OfflineTimeEntries OfflineTime
@@ -117,8 +118,13 @@
             </div>
             <div class="form-section">
                 <label for="date" class="section-title">Dato</label>
-                <InputDate id="date" class="form-control" @bind-Value="form.Date" />
+                <InputDate id="date" class="form-control" @bind-Value="form.Date" min="@PeriodBound(openPeriod?.OpenFrom)"
+                           max="@PeriodBound(openPeriod?.OpenThrough)" />
                 <ValidationMessage For="() => form.Date" />
+                @if (openPeriod is { OpenFrom: { } openFrom, OpenThrough: { } openThrough })
+                {
+                    <p class="field-hint period-hint">Åben periode: @RegistrationPeriodFormat.Range(openFrom, openThrough)</p>
+                }
                 <div class="chip-row mt-2" aria-label="Vælg dato">
                     <button type="button" class="chip @(form.Date.Date == DateTime.Today ? "selected" : null)"
                             @onclick="() => form.Date = DateTime.Today">I dag</button>
@@ -167,6 +173,7 @@
     private AccessibleWorkResponse? selectedWork;
     private Guid? currentTaskId;
     private bool isLoading = true;
+    private RegistrationPeriodResponse? openPeriod;
     private bool isSubmitting;
     private bool isCached;
     private string? loadError;
@@ -225,6 +232,7 @@
         selectedWork = null;
         currentTaskId = null;
         form = new TimeEntryForm { Date = Date?.Date ?? DateTime.Today };
+        await LoadOpenPeriodAsync();
 
         if (IsEdit)
         {
@@ -263,6 +271,20 @@
         }
         isLoading = false;
     }
+
+    // Shows which work dates the company period allows (UC-20). The backend still decides; offline or on
+    // failure nothing is shown.
+    private async Task LoadOpenPeriodAsync()
+    {
+        openPeriod = null;
+        if (await OfflineTime.IsOfflineAsync()) return;
+        var period = await PeriodApi.GetAsync();
+        if (period.IsSuccess && period.Value!.Configured)
+            openPeriod = period.Value;
+    }
+
+    private static string? PeriodBound(DateOnly? date) =>
+        date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task SaveAsync()
     {

@@ -34,5 +34,6 @@ builder.Services.AddScoped<WorkItemsApiClient>();
 builder.Services.AddScoped<WorkPlanningApiClient>();
 builder.Services.AddScoped<ExportsApiClient>();
 builder.Services.AddScoped<ReportsApiClient>();
+builder.Services.AddScoped<RegistrationPeriodApiClient>();
 
 await builder.Build().RunAsync();
