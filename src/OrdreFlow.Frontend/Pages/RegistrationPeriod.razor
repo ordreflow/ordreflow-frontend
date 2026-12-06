@@ -1,0 +1,178 @@
+@page "/registration-period"
+@implements IDisposable
+@inject RegistrationPeriodApiClient PeriodApi
+@inject AuthState AuthState
+
+<PageTitle>Registreringsperiode | OrdreFlow</PageTitle>
+
+<section class="period-page">
+    <header class="period-header">
+        <p class="eyebrow">Administration</p>
+        <h1>Registreringsperiode</h1>
+        <p class="muted">Bestemmer, hvilke datoer medarbejdere kan registrere, rette og slette tid på. En periode låses ved midnat efter dens sidste dag.</p>
+    </header>
+
+    @if (loadError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            <p>@loadError</p>
+            <button class="btn btn-outline-danger" type="button" @onclick="LoadAsync">Prøv igen</button>
+        </div>
+    }
+    @if (isLoading)
+    {
+        <p role="status">Henter registreringsperioden...</p>
+    }
+    else if (current is not null)
+    {
+        <article class="current-card" aria-labelledby="current-title">
+            <h2 id="current-title">Gældende nu</h2>
+            @if (current.Configured && current.OpenFrom is { } from && current.OpenThrough is { } through)
+            {
+                <dl class="current-facts">
+                    <div><dt>Periode</dt><dd>@RegistrationPeriodFormat.Label(current.Interval, current.CutoffDay)</dd></div>
+                    <div><dt>Åben for registrering</dt><dd class="open-range">@RegistrationPeriodFormat.Range(from, through)</dd></div>
+                    <div><dt>I dag</dt><dd>@RegistrationPeriodFormat.Date(current.Today)</dd></div>
+                    <div><dt>Tidszone</dt><dd>@current.TimeZone</dd></div>
+                </dl>
+            }
+            else
+            {
+                <p class="alert alert-warning not-configured" role="status">
+                    Der er ikke valgt en registreringsperiode. Indtil en administrator vælger en, kan ingen registrere tid.
+                </p>
+            }
+        </article>
+
+        @if (AuthState.IsAdministrator)
+        {
+            <form class="period-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@isSaving">
+                    <legend>Vælg periode</legend>
+                    <div class="interval-options" role="radiogroup" aria-label="Periode">
+                        @foreach (var option in RegistrationPeriodFormat.Intervals)
+                        {
+                            var id = $"interval-{option.Value}";
+                            <label class="interval-option @(interval == option.Value ? "selected" : null)" for="@id">
+                                <input type="radio" id="@id" name="interval" value="@option.Value"
+                                       checked="@(interval == option.Value)" @onchange="() => SelectInterval(option.Value)" />
+                                <span class="option-text">
+                                    <strong>@option.Label</strong>
+                                    <span class="muted">@option.Help</span>
+                                </span>
+                            </label>
+                        }
+                    </div>
+
+                    @if (interval == RegistrationPeriodFormat.CustomMonthly)
+                    {
+                        <div class="cutoff-field">
+                            <label for="cutoff-day">Skæringsdag</label>
+                            <select id="cutoff-day" class="form-select" @bind="cutoffDay">
+                                @for (var day = 1; day <= 28; day++)
+                                {
+                                    <option value="@day">d. @day.</option>
+                                }
+                            </select>
+                            <p class="muted field-help">Kun 1–28, så dagen findes i alle måneder.</p>
+                        </div>
+                    }
+
+                    @if (saveError is not null)
+                    {
+                        <p class="alert alert-danger" role="alert">@saveError</p>
+                    }
+                    @if (notice is not null)
+                    {
+                        <p class="alert alert-success" role="status">@notice</p>
+                    }
+                    <button type="submit" class="btn btn-primary" disabled="@(!HasChanges)">
+                        @(isSaving ? "Gemmer..." : "Gem periode")
+                    </button>
+                </fieldset>
+            </form>
+        }
+        else
+        {
+            <p class="muted">Kun administratorer kan ændre registreringsperioden.</p>
+        }
+    }
+</section>
+
+@code {
+    private RegistrationPeriodResponse? current;
+    private string interval = RegistrationPeriodFormat.Weekly;
+    private int cutoffDay = 18;
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? saveError;
+    private string? notice;
+
+    private bool HasChanges => current is null || !current.Configured || current.Interval != interval ||
+        (interval == RegistrationPeriodFormat.CustomMonthly && current.CutoffDay != cutoffDay);
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthState.Changed += OnAuthChanged;
+        await LoadAsync();
+    }
+
+    private void OnAuthChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => AuthState.Changed -= OnAuthChanged;
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+        var result = await PeriodApi.GetAsync();
+        if (result.IsSuccess)
+            Show(result.Value!);
+        else
+            loadError = Errors(result);
+        isLoading = false;
+    }
+
+    private void Show(RegistrationPeriodResponse period)
+    {
+        current = period;
+        if (period.Configured && period.Interval is { } value)
+        {
+            interval = value;
+            cutoffDay = period.CutoffDay ?? cutoffDay;
+        }
+    }
+
+    private void SelectInterval(string value)
+    {
+        interval = value;
+        notice = saveError = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving || !HasChanges) return;
+        isSaving = true;
+        notice = saveError = null;
+        var request = new SetRegistrationPeriodRequest(interval,
+            interval == RegistrationPeriodFormat.CustomMonthly ? cutoffDay : null);
+        var result = await PeriodApi.SetAsync(request);
+        if (result.IsSuccess)
+        {
+            Show(result.Value!);
+            notice = "Registreringsperioden er gemt og gælder med det samme.";
+        }
+        else
+            saveError = Errors(result);
+        isSaving = false;
+    }
+
+    private static string Errors<T>(ApiResult<T> result) => string.Join(" ", result.Errors.Select(error => error.Code switch
+    {
+        "InvalidDayInMonth" => "Vælg en skæringsdag fra 1 til 28.",
+        "InvalidInterval" => "Vælg en gyldig periode.",
+        "AdministrationForbidden" => "Kun aktive administratorer kan ændre registreringsperioden.",
+        _ => error.Message
+    }));
+}

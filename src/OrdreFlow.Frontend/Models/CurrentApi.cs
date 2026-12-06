@@ -180,3 +180,20 @@ public sealed record TopCategoryResponse(
     IReadOnlyList<TopCategoryTaskResponse> Tasks);
 
 public sealed record TopCategoryTaskResponse(Guid TaskId, string TaskName, decimal TotalHours);
+
+/// <summary>
+/// The company registration period (UC-20). Today and the open work dates are in the company time zone. When
+/// nothing is configured, no work date is open.
+/// </summary>
+public sealed record RegistrationPeriodResponse(
+    bool Configured,
+    string? Interval,
+    int? CutoffDay,
+    DateOnly Today,
+    DateOnly? OpenFrom,
+    DateOnly? OpenThrough,
+    string TimeZone,
+    DateTime? ConfiguredAt);
+
+/// <summary>Interval is Daily, Weekly, Monthly or CustomMonthly; CutoffDay (1–28) is only for CustomMonthly.</summary>
+public sealed record SetRegistrationPeriodRequest(string Interval, int? CutoffDay = null);

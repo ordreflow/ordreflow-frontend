@@ -31,7 +31,11 @@ public abstract class PageTestContext : TestContext
         Services.AddScoped<WorkPlanningApiClient>();
         Services.AddScoped<DepartmentsApiClient>();
         Services.AddScoped<ExportsApiClient>();
+        Services.AddScoped<RegistrationPeriodApiClient>();
         Api.Json("api/employees/me", Manager);
+        // No company period by default; tests that need one replace this response.
+        Api.Json("api/registration-period", new RegistrationPeriodResponse(
+            false, null, null, DateOnly.FromDateTime(DateTime.Today), null, null, "UTC", null));
     }
 
     protected sealed class TestApi : HttpMessageHandler
@@ -50,6 +54,12 @@ public abstract class PageTestContext : TestContext
 
         public void PostJson<T>(string path, T value) =>
             responses[(HttpMethod.Post, path)] = () => new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(value)
+            };
+
+        public void PutJson<T>(string path, T value) =>
+            responses[(HttpMethod.Put, path)] = () => new(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(value)
             };
