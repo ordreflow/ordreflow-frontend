@@ -243,6 +243,13 @@
     color: var(--of-muted);
 }
 
+.save-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-bottom: 1rem;
+}
+
 /* The save button stays in reach of the thumb while scrolling on a phone. */
 .submit-bar {
     position: sticky;

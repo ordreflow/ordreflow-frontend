@@ -1,10 +1,19 @@
+using System.Text.Json.Serialization;
+
 namespace OrdreFlow.Frontend.Models;
+
+public static class TimeEntryStatuses
+{
+    public const string Draft = "Draft";
+    public const string ReadyForApproval = "ReadyForApproval";
+}
 
 public sealed record CreateTimeEntryRequest(
     Guid TaskId,
     DateTime Date,
     decimal Hours,
-    string? Comment);
+    string? Comment,
+    string Status = TimeEntryStatuses.ReadyForApproval);
 
 public sealed record ExportTimeEntriesRequest(
     DateOnly FromDate,
@@ -32,7 +41,8 @@ public sealed record TimeEntryResponse(
 public sealed record UpdateTimeEntryRequest(
     DateTime Date,
     decimal Hours,
-    string? Comment);
+    string? Comment,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status = null);
 
 public sealed record ViewTimeEntriesRequest(
     DateOnly FromDate,

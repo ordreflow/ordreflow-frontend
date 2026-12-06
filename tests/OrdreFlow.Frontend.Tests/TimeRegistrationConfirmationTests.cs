@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,6 +82,46 @@ public sealed class TimeRegistrationConfirmationTests : PageTestContext
             Assert.Contains("Kunne ikke gemme tiden.", form.Find("[role=alert]").TextContent);
             Assert.Equal(beforeSave, navigation.Uri);
             Assert.Null(Services.GetRequiredService<TimeEntrySaveNotice>().Take());
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false, "ReadyForApproval")]
+    [InlineData(false, true, "Draft")]
+    [InlineData(true, false, "Draft")]
+    [InlineData(true, true, "ReadyForApproval")]
+    public void SaveActionSendsSelectedStatus(bool edit, bool secondary, string expectedStatus)
+    {
+        var method = edit ? HttpMethod.Put : HttpMethod.Post;
+        var path = edit ? $"api/time_entries/{entryId:D}" : "api/time_entries";
+        Api.Accept(method, path, HttpStatusCode.OK);
+        var form = RenderForm(edit);
+        var buttons = form.WaitForElements("button[type=submit]", 2);
+        buttons[secondary ? 1 : 0].Click();
+        if (!Api.Requests.Any(request => request.Method == method && request.Path == path))
+            form.Find("form").Submit();
+
+        form.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Api.Requests, request => request.Method == method && request.Path == path);
+            using var json = JsonDocument.Parse(request.Body!);
+            Assert.Equal(expectedStatus, json.RootElement.GetProperty("status").GetString());
+        });
+    }
+
+    [Fact]
+    public void ReturnedEntryKeepsExistingUpdateBehavior()
+    {
+        Api.Json($"api/time_entries/{entryId:D}", Entry() with { Status = "Rejected" });
+        Api.Accept(HttpMethod.Put, $"api/time_entries/{entryId:D}", HttpStatusCode.OK);
+        var form = RenderForm(true);
+        Assert.Single(form.WaitForElements("button[type=submit]"));
+        form.Find("form").Submit();
+        form.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Api.Requests, request => request.Method == HttpMethod.Put);
+            using var json = JsonDocument.Parse(request.Body!);
+            Assert.False(json.RootElement.TryGetProperty("status", out _));
         });
     }
 
