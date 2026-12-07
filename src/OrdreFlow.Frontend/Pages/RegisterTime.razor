@@ -146,9 +146,19 @@
             {
                 <p class="validation-message" role="alert">@submitError</p>
             }
-            <button type="submit" class="btn btn-primary" disabled="@(isSubmitting || (!IsEdit && workItems.Count == 0))">
-                @(isSubmitting ? "Gemmer..." : IsEdit ? "Gem ændringer" : "Registrer tid")
-            </button>
+            <div class="save-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(isSubmitting || (!IsEdit && workItems.Count == 0))"
+                        @onclick="() => saveStatus = IsDraft ? TimeEntryStatuses.Draft : TimeEntryStatuses.ReadyForApproval">
+                    @(isSubmitting ? "Gemmer..." : IsDraft ? "Gem som kladde" : IsEdit ? "Gem ændringer" : "Registrer tid")
+                </button>
+                @if (!IsEdit || IsDraft)
+                {
+                    <button type="submit" class="btn btn-outline-primary" disabled="@(isSubmitting || (!IsEdit && workItems.Count == 0))"
+                            @onclick="() => saveStatus = IsDraft ? TimeEntryStatuses.ReadyForApproval : TimeEntryStatuses.Draft">
+                        @(IsDraft ? "Send til godkendelse" : "Gem som kladde")
+                    </button>
+                }
+            </div>
         </EditForm>
     }
 </div>
@@ -172,6 +182,8 @@
     private IReadOnlyList<AccessibleWorkResponse> workItems = [];
     private AccessibleWorkResponse? selectedWork;
     private Guid? currentTaskId;
+    private string? entryStatus;
+    private string saveStatus = TimeEntryStatuses.ReadyForApproval;
     private bool isLoading = true;
     private RegistrationPeriodResponse? openPeriod;
     private bool isSubmitting;
@@ -180,6 +192,7 @@
     private string? submitError;
 
     private bool IsEdit => EntryId is not null;
+    private bool IsDraft => entryStatus == TimeEntryStatuses.Draft;
 
     private sealed record CategoryOption(Guid Id, string Name, string DepartmentName);
 
@@ -231,6 +244,8 @@
         loadError = submitError = null;
         selectedWork = null;
         currentTaskId = null;
+        entryStatus = null;
+        saveStatus = TimeEntryStatuses.ReadyForApproval;
         form = new TimeEntryForm { Date = Date?.Date ?? DateTime.Today };
         await LoadOpenPeriodAsync();
 
@@ -245,6 +260,8 @@
             }
 
             var entry = entryResult.Value!;
+            entryStatus = entry.Status;
+            if (IsDraft) saveStatus = TimeEntryStatuses.Draft;
             currentTaskId = entry.TaskId;
             form = new TimeEntryForm
             {
@@ -288,6 +305,7 @@
 
     private async Task SaveAsync()
     {
+        if (isSubmitting) return;
         var taskId = IsEdit ? currentTaskId : form.WorkItemId;
         if (taskId is not Guid id || form.Hours is not decimal hours) return;
         isSubmitting = true;
@@ -296,24 +314,29 @@
         // server converts to the previous day. Send a plain calendar date instead.
         var date = DateTime.SpecifyKind(form.Date.Date, DateTimeKind.Unspecified);
         var requestId = Guid.NewGuid();
+        var createRequest = new CreateTimeEntryRequest(id, date, hours, form.Comment, saveStatus);
         ApiResult<bool> result;
         if (IsEdit)
-            result = await TimeEntriesApi.UpdateAsync(EntryId!.Value, new UpdateTimeEntryRequest(date, hours, form.Comment));
+            result = await TimeEntriesApi.UpdateAsync(EntryId!.Value, new UpdateTimeEntryRequest(date, hours, form.Comment, IsDraft ? saveStatus : null));
         else if (await OfflineTime.IsOfflineAsync())
             result = ApiResult<bool>.Failure([new ApiError("network_error", "Ingen forbindelse.")]);
         else
-            result = await TimeEntriesApi.CreateAsync(new CreateTimeEntryRequest(id, date, hours, form.Comment), requestId);
+            result = await TimeEntriesApi.CreateAsync(createRequest, requestId);
         if (result.IsSuccess)
         {
-            SaveNotice.Set(IsEdit ? "Ændringerne er gemt." : "Tiden er registreret.");
+            SaveNotice.Set(IsDraft && saveStatus == TimeEntryStatuses.ReadyForApproval ? "Registreringen er sendt til godkendelse." :
+                !IsEdit && saveStatus == TimeEntryStatuses.Draft ? "Kladden er gemt." :
+                IsEdit ? "Ændringerne er gemt." : "Tiden er registreret.");
             Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
         }
         else if (!IsEdit && result.Errors.Any(error => error.Code is "network_error" or "timeout" or "server_unavailable"))
         {
             try
             {
-                await OfflineTime.QueueAsync(new CreateTimeEntryRequest(id, date, hours, form.Comment), requestId);
-                SaveNotice.Set("Tiden er gemt på enheden og venter på synkronisering.");
+                await OfflineTime.QueueAsync(createRequest, requestId);
+                SaveNotice.Set(saveStatus == TimeEntryStatuses.Draft
+                    ? "Kladden er gemt på enheden og venter på synkronisering."
+                    : "Tiden er gemt på enheden og venter på synkronisering.");
                 Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
             }
             catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException)

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,6 +91,38 @@ public sealed class OfflineTimeTests : PageTestContext
             Services.GetRequiredService<NavigationManager>().Uri));
         Assert.Equal(requestsBefore, Api.Requests.Count);
         Assert.Single(await Services.GetRequiredService<OfflineTimeEntries>().GetPendingAsync());
+    }
+
+    [Fact]
+    public async Task OfflineDraftKeepsStatusWhenSynced()
+    {
+        RenderComponent<Tasks>().WaitForAssertion(() => Assert.NotEmpty(Api.Requests));
+        JSInterop.Setup<bool>("offlineTime.isOnline", _ => true).SetResult(false);
+        var form = RenderComponent<RegisterTime>();
+        var buttons = form.WaitForElements("button[type=submit]", 2);
+        buttons[1].Click();
+        if ((await Services.GetRequiredService<OfflineTimeEntries>().GetPendingAsync()).Count == 0)
+            form.Find("form").Submit();
+        var offline = Services.GetRequiredService<OfflineTimeEntries>();
+        form.WaitForAssertion(() => Assert.EndsWith($"/?date={DateTime.Today:yyyy-MM-dd}",
+            Services.GetRequiredService<NavigationManager>().Uri));
+        Assert.Equal("Draft", Assert.Single(await offline.GetPendingAsync()).Request.Status);
+
+        JSInterop.Setup<bool>("offlineTime.isOnline", _ => true).SetResult(true);
+        Api.Accept(HttpMethod.Post, "api/time_entries", HttpStatusCode.Created);
+        await offline.SyncAsync();
+        Assert.Empty(await offline.GetPendingAsync());
+        var request = Assert.Single(Api.Requests, request => request.Method == HttpMethod.Post);
+        using var json = JsonDocument.Parse(request.Body!);
+        Assert.Equal("Draft", json.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public void PreviouslyQueuedRequestsDefaultToReadyForApproval()
+    {
+        var json = $"{{\"taskId\":\"{work.Id}\",\"date\":\"2026-01-01\",\"hours\":1,\"comment\":null}}";
+        var request = JsonSerializer.Deserialize<CreateTimeEntryRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal("ReadyForApproval", request!.Status);
     }
 
     [Fact]
