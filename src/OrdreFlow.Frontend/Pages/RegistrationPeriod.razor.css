@@ -1,0 +1,35 @@
+.period-page { max-width: 760px; margin: 0 auto; display: grid; gap: 1.25rem; }
+.period-header h1 { font-size: 2rem; font-weight: 700; margin-bottom: .4rem; }
+.period-header p:last-child { margin: 0; }
+.eyebrow { color: var(--of-primary); text-transform: uppercase; letter-spacing: .1em; font-size: .75rem; font-weight: 700; margin-bottom: .4rem; }
+.muted { color: var(--of-muted); font-size: .9rem; }
+.field-help { font-size: .82rem; margin: .35rem 0 0; }
+
+.current-card, .period-form { padding: 1.25rem; background: var(--of-surface); border: 1px solid var(--of-border); border-radius: var(--of-radius); box-shadow: var(--of-shadow); }
+.current-card h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: .85rem; }
+.current-card .alert { margin: 0; }
+.current-facts { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; margin: 0; }
+.current-facts dt { font-size: .8rem; color: var(--of-muted); font-weight: 400; }
+.current-facts dd { margin: .15rem 0 0; font-weight: 600; }
+.open-range { color: var(--of-primary-dark); }
+
+.period-form fieldset { display: grid; gap: 1rem; margin: 0; }
+.period-form legend { font-size: 1.05rem; font-weight: 700; margin-bottom: .25rem; }
+.interval-options { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+.interval-option { display: flex; gap: .7rem; align-items: flex-start; padding: .9rem 1rem; border: 1px solid var(--of-border); border-radius: .9rem; background: var(--of-surface-alt); cursor: pointer; }
+.interval-option:hover { border-color: var(--of-primary); }
+.interval-option.selected { border-color: var(--of-primary); background: var(--of-primary-soft); box-shadow: 0 0 0 1px var(--of-primary) inset; }
+.interval-option input { margin-top: .2rem; accent-color: var(--of-primary); width: 1.1rem; height: 1.1rem; flex-shrink: 0; }
+.option-text { display: flex; flex-direction: column; gap: .2rem; }
+.cutoff-field label { display: block; font-size: .9rem; font-weight: 600; margin-bottom: .4rem; }
+.cutoff-field .form-select { max-width: 12rem; }
+.period-form .alert { margin: 0; }
+.period-form button[type=submit] { justify-self: start; }
+
+@media (max-width: 600px) {
+    .period-header h1 { font-size: 1.6rem; }
+    .interval-options, .current-facts { grid-template-columns: 1fr; }
+    .interval-option { padding: .85rem; }
+    .period-form button[type=submit] { justify-self: stretch; }
+    .cutoff-field .form-select { max-width: none; }
+}

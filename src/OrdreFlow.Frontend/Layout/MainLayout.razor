@@ -1,31 +1,59 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject AuthState AuthState
+@inject EmployeesApiClient EmployeesApi
+@inject OfflineTimeEntries OfflineTime
 @inject NavigationManager Navigation
 
 <div class="page">
-    <header class="app-header">
-        <NavMenu />
-    </header>
+    <aside class="sidebar @(menuOpen ? "open" : "")" id="main-menu">
+        <NavMenu OnClose="CloseMenu" />
+    </aside>
 
-    <main>
-        <article class="content">
-            @if (isReady)
-            {
-                @Body
-            }
-        </article>
-    </main>
+    @if (menuOpen)
+    {
+        <div class="sidebar-backdrop" @onclick="CloseMenu"></div>
+    }
 
-    <footer class="app-footer">
-        <div class="footer-inner">
-            <BackendStatus />
-        </div>
-    </footer>
+    <div class="main-column">
+        @* Small screens only: the sidebar is hidden behind this menu button. *@
+        <header class="mobile-topbar">
+            <button type="button" class="menu-toggle" aria-label="Åbn menu" aria-controls="main-menu"
+                    aria-expanded="@(menuOpen ? "true" : "false")" @onclick="OpenMenu">
+                <NavIcon Name="menu" />
+            </button>
+            <a class="mobile-brand" href="">
+                <span class="brand-logo" aria-hidden="true"><img src="favicon.svg?v=6" alt="" /></span>
+                <span>OrdreFlow</span>
+            </a>
+        </header>
+
+        <main>
+            <article class="content">
+                @if (isReady)
+                {
+                    @Body
+                }
+                else if (profileError is not null)
+                {
+                    <p class="alert alert-danger" role="alert">@profileError</p>
+                    <button class="btn btn-outline-primary" @onclick="LoadProfileAsync">Prøv igen</button>
+                }
+            </article>
+        </main>
+
+        <footer class="app-footer">
+            <div class="footer-inner">
+                <BackendStatus />
+            </div>
+        </footer>
+    </div>
 </div>
 
 @code {
     private bool isReady;
+    private bool menuOpen;
+    private string? profileError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -33,7 +61,43 @@
         AuthState.Changed += OnAuthChanged;
 
         await AuthState.InitializeAsync();
+        if (AuthState.IsAuthenticated)
+        {
+            // A previously loaded profile lets the PWA open without a profile request when offline.
+            isReady = AuthState.User is not null;
+            if (isReady)
+            {
+                await OfflineTime.StartAsync();
+                _ = InvokeAsync(async () =>
+                {
+                    await LoadProfileAsync();
+                    StateHasChanged();
+                });
+            }
+            else
+                await LoadProfileAsync();
+        }
+        else
+            isReady = RedirectIfSignedOut();
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        profileError = null;
+        var result = await EmployeesApi.GetMeAsync();
+        if (!result.IsSuccess)
+        {
+            if (AuthState.User is null)
+            {
+                isReady = false;
+                profileError = string.Join(" ", result.Errors.Select(item => item.Message));
+            }
+            return;
+        }
+
+        await AuthState.SetUserAsync(result.Value!);
         isReady = RedirectIfSignedOut();
+        if (isReady) await OfflineTime.StartAsync();
     }
 
     // Every page behind this layout requires a signed-in user; the login page uses its own layout.
@@ -48,8 +112,20 @@
         return false;
     }
 
-    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+    // Picking a page in the drawer on a phone should also close the drawer.
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
         RedirectIfSignedOut();
+        if (menuOpen)
+        {
+            menuOpen = false;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OpenMenu() => menuOpen = true;
+
+    private void CloseMenu() => menuOpen = false;
 
     // The API rejecting an expired token signs the user out; send them to the login page right away.
     private void OnAuthChanged()

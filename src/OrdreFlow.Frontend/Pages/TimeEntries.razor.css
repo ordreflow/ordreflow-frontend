@@ -14,7 +14,7 @@
     padding: 0.2rem 0.65rem;
     border-radius: 1rem;
     background: var(--of-primary-soft);
-    color: #174a7e;
+    color: var(--of-primary);
     font-size: 0.85rem;
     font-weight: 600;
 }
@@ -34,6 +34,34 @@
 .entry-actions .btn {
     flex: 1 1 auto;
     min-height: 2.75rem;
+}
+
+.entry-timeline {
+    align-self: stretch;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--of-border);
+}
+
+.entry-timeline h2 {
+    font-size: 1rem;
+}
+
+.timeline-list {
+    margin: 0;
+    padding-left: 1.5rem;
+}
+
+.timeline-item {
+    padding: 0.65rem 0;
+}
+
+.timeline-item > * {
+    display: block;
+}
+
+.timeline-item + .timeline-item {
+    border-top: 1px solid var(--of-border);
 }
 
 .entry-reviews {

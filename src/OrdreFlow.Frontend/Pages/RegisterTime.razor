@@ -1,271 +1,394 @@
 @page "/register-time"
 @page "/register-time/{EntryId:guid}"
-@using System.Globalization
-@inject OrdersApiClient OrdersApiClient
-@inject TasksApiClient TasksApiClient
-@inject ITimeEntriesApiClient TimeEntriesApiClient
+@inject WorkItemsApiClient WorkItemsApi
+@inject RegistrationPeriodApiClient PeriodApi
+@inject OfflineWorkCatalog WorkCatalog
+@inject ITimeEntriesApiClient TimeEntriesApi
+@inject OfflineTimeEntries OfflineTime
+@inject TimeEntrySaveNotice SaveNotice
 @inject NavigationManager Navigation
 
-<PageTitle>OrdreFlow</PageTitle>
+<PageTitle>@(IsEdit ? "Rediger registrering" : "Registrer tid") | OrdreFlow</PageTitle>
 
 <div class="register-card">
     <div class="register-header">
-        <a class="back-btn" href="" aria-label="Tilbage til forsiden">
-            <span aria-hidden="true">&lsaquo;</span>
+        <a class="back-btn" href="/" aria-label="Tilbage til forsiden">
+            <span aria-hidden="true"><NavIcon Name="chevron-left" /></span>
         </a>
-        <h1>@(IsEdit ? "Rediger registrering" : "Registrer ny tid")</h1>
+        <h1>@(IsEdit ? "Rediger registrering" : "Registrer tid")</h1>
     </div>
-
     @if (isLoading)
     {
-        <p class="register-message">Henter oplysninger...</p>
+        <p role="status">Henter oplysninger...</p>
     }
     else if (loadError is not null)
     {
         <p class="validation-message" role="alert">@loadError</p>
-        <button type="button" class="btn btn-outline-primary" @onclick="LoadAsync">Prøv igen</button>
+        <button class="btn btn-outline-primary" @onclick="LoadAsync">Prøv igen</button>
     }
     else
     {
-        <EditForm Model="formModel" OnValidSubmit="Submit">
+        @if (isCached && !IsEdit)
+        {
+            <p class="alert alert-info" role="status">Viser gemte arbejdsopgaver. Registreringer gemmes på enheden, hvis serveren ikke kan nås.</p>
+        }
+        <EditForm Model="form" OnValidSubmit="SaveAsync">
             <DataAnnotationsValidator />
-
             @if (IsEdit)
             {
-                <div class="form-field">
-                    <span class="d-block fw-semibold">Sag</span>
-                    <p>@SelectedOrder?.Name</p>
+                <div class="selected-task mb-3">
+                    <strong>@(selectedWork?.Name ?? "Arbejdsopgave")</strong>
+                    @if (selectedWork is not null)
+                    {
+                        <span class="d-block">@selectedWork.DepartmentName · @selectedWork.CategoryName</span>
+                    }
+                    else
+                    {
+                        <span class="d-block">Arbejdsopgavens detaljer er ikke længere tilgængelige.</span>
+                    }
                 </div>
-                <div class="form-field">
-                    <span class="d-block fw-semibold">Opgave</span>
-                    <p>@existingTask?.Title</p>
-                </div>
+                @AssignmentPlan(selectedWork)
             }
             else
             {
-                <div class="form-field">
-                    <label for="order">Sag</label>
-                    <InputSelect id="order" class="form-select form-select-lg"
-                                 @bind-Value="formModel.OrderId" @bind-Value:after="OnOrderChanged">
-                        <option value="">Vælg sag</option>
-                        @foreach (var order in orders?.Where(order =>
-                            string.Equals(order.Status, "Open", StringComparison.OrdinalIgnoreCase)) ?? [])
+                @if (workItems.Count == 0)
+                {
+                    <p class="register-message">Der er ikke noget arbejde, du kan registrere tid på.</p>
+                }
+                else
+                {
+                    <div class="form-field">
+                        <label for="category">Kategori</label>
+                        <InputSelect id="category" class="form-select form-select-lg" @bind-Value="form.CategoryId"
+                                     @bind-Value:after="CategoryChanged">
+                            <option value="">Vælg kategori</option>
+                            @foreach (var department in Categories.GroupBy(category => category.DepartmentName))
+                            {
+                                @if (HasSeveralDepartments)
+                                {
+                                    <optgroup label="@department.Key">
+                                        @foreach (var category in department)
+                                        {
+                                            <option value="@category.Id">@category.Name</option>
+                                        }
+                                    </optgroup>
+                                }
+                                else
+                                {
+                                    @foreach (var category in department)
+                                    {
+                                        <option value="@category.Id">@category.Name</option>
+                                    }
+                                }
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="form-field">
+                        <label for="work-item">Opgave</label>
+                        <InputSelect id="work-item" class="form-select form-select-lg" @bind-Value="form.WorkItemId"
+                                     disabled="@(form.CategoryId is null)"
+                                     aria-describedby="@(string.IsNullOrWhiteSpace(SelectedWorkItem?.Description) ? null : "work-item-hint")">
+                            <option value="">@(form.CategoryId is null ? "Vælg først en kategori" : "Vælg opgave")</option>
+                            @foreach (var work in WorkInCategory)
+                            {
+                                <option value="@work.Id">@work.Name@(work.AssignedToMe ? " · Tildelt dig" : "")</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => form.WorkItemId" />
+                        @if (SelectedWorkItem is { } chosen && !string.IsNullOrWhiteSpace(chosen.Description))
                         {
-                            <option value="@order.Id">@order.Name</option>
+                            <p id="work-item-hint" class="field-hint">@chosen.Description</p>
                         }
-                    </InputSelect>
-                    <ValidationMessage For="() => formModel.OrderId" />
-                    @if (orders?.Any(order => string.Equals(order.Status, "Open", StringComparison.OrdinalIgnoreCase)) != true)
-                    {
-                        <p class="register-message">Der er ingen sager tilgængelige.</p>
-                    }
-                </div>
-
-                <div class="form-field">
-                    <label for="task">Opgave</label>
-                    <InputSelect id="task" class="form-select form-select-lg"
-                                 disabled="@(formModel.OrderId is null || isLoadingTasks || tasksError is not null)"
-                                 @bind-Value="formModel.TaskId">
-                        <option value="">@(isLoadingTasks ? "Henter opgaver..." : "Vælg opgave")</option>
-                        @foreach (var task in tasks)
-                        {
-                            <option value="@task.Id">@task.Title</option>
-                        }
-                    </InputSelect>
-                    <ValidationMessage For="() => formModel.TaskId" />
-                    @if (tasksError is not null)
-                    {
-                        <p class="validation-message" role="alert">@tasksError</p>
-                        <button type="button" class="btn btn-outline-primary" @onclick="OnOrderChanged">Prøv igen</button>
-                    }
-                    else if (formModel.OrderId is not null && !isLoadingTasks && tasks.Count == 0)
-                    {
-                        <p class="register-message">Der er ingen opgaver på denne sag.</p>
-                    }
-                </div>
+                    </div>
+                    @AssignmentPlan(SelectedWorkItem)
+                }
             }
 
-            <div class="form-row">
-                <div class="form-field">
-                    <label for="date">Dato</label>
-                    <InputDate id="date" class="form-control form-control-lg" @bind-Value="formModel.Date" />
-                    <ValidationMessage For="() => formModel.Date" />
-                </div>
-
-                <div class="form-field">
-                    <label for="hours">Varighed (timer)</label>
-                    <InputNumber id="hours" class="form-control form-control-lg" step="0.25"
-                                 inputmode="decimal" placeholder="0,0" @bind-Value="formModel.Hours" />
-                    <ValidationMessage For="() => formModel.Hours" />
+            <div class="form-section">
+                <label for="hours" class="section-title">Timer</label>
+                <InputNumber id="hours" class="form-control" step="0.25" min="0.25" max="24" @bind-Value="form.Hours" />
+                <ValidationMessage For="() => form.Hours" />
+                <div class="chip-row hours mt-2" aria-label="Vælg antal timer">
+                    @foreach (var shortcut in HourShortcuts)
+                    {
+                        <button type="button" class="chip @(form.Hours == shortcut.Value ? "selected" : null)"
+                                @onclick="() => form.Hours = shortcut.Value">@shortcut.Label</button>
+                    }
                 </div>
             </div>
-
-            <div class="form-field">
-                <label for="comment">Kommentar (valgfri)</label>
-                <InputTextArea id="comment" class="form-control" rows="3" @bind-Value="formModel.Comment" />
-                <ValidationMessage For="() => formModel.Comment" />
+            <div class="form-section">
+                <label for="date" class="section-title">Dato</label>
+                <InputDate id="date" class="form-control" @bind-Value="form.Date" min="@PeriodBound(openPeriod?.OpenFrom)"
+                           max="@PeriodBound(openPeriod?.OpenThrough)" />
+                <ValidationMessage For="() => form.Date" />
+                @if (openPeriod is { OpenFrom: { } openFrom, OpenThrough: { } openThrough })
+                {
+                    <p class="field-hint period-hint">Åben periode: @RegistrationPeriodFormat.Range(openFrom, openThrough)</p>
+                }
+                <div class="chip-row mt-2" aria-label="Vælg dato">
+                    <button type="button" class="chip @(form.Date.Date == DateTime.Today ? "selected" : null)"
+                            @onclick="() => form.Date = DateTime.Today">I dag</button>
+                    <button type="button" class="chip @(form.Date.Date == DateTime.Today.AddDays(-1) ? "selected" : null)"
+                            @onclick="() => form.Date = DateTime.Today.AddDays(-1)">I går</button>
+                </div>
             </div>
-
-            @* Appendices are not part of this milestone (M2); the controls are shown but disabled. *@
+            <div class="form-section">
+                <label for="comment" class="section-title">Kommentar (valgfri)</label>
+                <InputTextArea id="comment" class="form-control" rows="3" @bind-Value="form.Comment" />
+                <ValidationMessage For="() => form.Comment" />
+            </div>
             <fieldset class="appendices" disabled>
-                <legend>Bilag</legend>
-                <button type="button" class="btn btn-outline-secondary w-100">+ Tilføj bilag</button>
-                <select class="form-select" aria-label="Bilag">
-                    <option>Ingen bilag</option>
-                </select>
-                <p class="appendices-hint">Bilag kommer i en senere version.</p>
+                <legend>Vedhæftning</legend>
+                <input type="file" aria-label="Vedhæft fil" />
+                <span>Vedhæftning er ikke tilgængelig endnu.</span>
             </fieldset>
-
             @if (submitError is not null)
             {
                 <p class="validation-message" role="alert">@submitError</p>
             }
-
-            <button type="submit" class="btn btn-success submit-btn"
-                    disabled="@(isSubmitting || isLoadingTasks || tasksError is not null ||
-                                (!IsEdit && orders?.Any(order => string.Equals(order.Status, "Open", StringComparison.OrdinalIgnoreCase)) != true))">
-                @(isSubmitting ? "Gemmer..." : IsEdit ? "Gem ændringer" : "Opret")
-            </button>
+            <div class="save-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(isSubmitting || (!IsEdit && workItems.Count == 0))"
+                        @onclick="() => saveStatus = IsDraft ? TimeEntryStatuses.Draft : TimeEntryStatuses.ReadyForApproval">
+                    @(isSubmitting ? "Gemmer..." : IsDraft ? "Gem som kladde" : IsEdit ? "Gem ændringer" : "Registrer tid")
+                </button>
+                @if (!IsEdit || IsDraft)
+                {
+                    <button type="submit" class="btn btn-outline-primary" disabled="@(isSubmitting || (!IsEdit && workItems.Count == 0))"
+                            @onclick="() => saveStatus = IsDraft ? TimeEntryStatuses.ReadyForApproval : TimeEntryStatuses.Draft">
+                        @(IsDraft ? "Send til godkendelse" : "Gem som kladde")
+                    </button>
+                }
+            </div>
         </EditForm>
     }
 </div>
 
 @code {
-    [Parameter]
-    public Guid? EntryId { get; set; }
+    [Parameter] public Guid? EntryId { get; set; }
 
-    [SupplyParameterFromQuery]
+    [SupplyParameterFromQuery(Name = "date")]
     public DateTime? Date { get; set; }
 
-    private TimeRegistrationFormModel formModel = new();
-    private IReadOnlyList<OrderResponse>? orders;
-    private IReadOnlyList<TaskResponse> tasks = [];
-    private TaskResponse? existingTask;
+    private static readonly (decimal Value, string Label)[] HourShortcuts =
+    [
+        (0.5m, "½"),
+        (1m, "1"),
+        (2m, "2"),
+        (4m, "4"),
+        (7.5m, "7,5")
+    ];
+
+    private TimeEntryForm form = new();
+    private IReadOnlyList<AccessibleWorkResponse> workItems = [];
+    private AccessibleWorkResponse? selectedWork;
+    private Guid? currentTaskId;
+    private string? entryStatus;
+    private string saveStatus = TimeEntryStatuses.ReadyForApproval;
     private bool isLoading = true;
-    private bool isLoadingTasks;
+    private RegistrationPeriodResponse? openPeriod;
     private bool isSubmitting;
+    private bool isCached;
     private string? loadError;
-    private string? tasksError;
     private string? submitError;
 
     private bool IsEdit => EntryId is not null;
-    private OrderResponse? SelectedOrder => orders?.FirstOrDefault(order => order.Id == formModel.OrderId);
+    private bool IsDraft => entryStatus == TimeEntryStatuses.Draft;
+
+    private sealed record CategoryOption(Guid Id, string Name, string DepartmentName);
+
+    // Categories are derived from the work the employee may register on, so only usable categories are offered.
+    private IReadOnlyList<CategoryOption> Categories => workItems
+        .GroupBy(work => work.CategoryId)
+        .Select(group => new CategoryOption(group.Key, group.First().CategoryName, group.First().DepartmentName))
+        .OrderBy(category => category.DepartmentName, StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(category => category.Name, StringComparer.CurrentCultureIgnoreCase)
+        .ToArray();
+
+    private bool HasSeveralDepartments => workItems.Select(work => work.DepartmentId).Distinct().Skip(1).Any();
+
+    // Work assigned to the employee comes first.
+    private IEnumerable<AccessibleWorkResponse> WorkInCategory => workItems
+        .Where(work => work.CategoryId == form.CategoryId)
+        .OrderByDescending(work => work.AssignedToMe)
+        .ThenBy(work => work.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    private AccessibleWorkResponse? SelectedWorkItem => workItems.FirstOrDefault(work => work.Id == form.WorkItemId);
+
+    private void CategoryChanged()
+    {
+        form.WorkItemId = null;
+        SelectOnlyWorkItem();
+    }
+
+    // Spare the employee a click when there is only one choice.
+    private void SelectOnlyCategory()
+    {
+        if (Categories is [var only])
+        {
+            form.CategoryId = only.Id;
+            SelectOnlyWorkItem();
+        }
+    }
+
+    private void SelectOnlyWorkItem()
+    {
+        if (WorkInCategory.ToArray() is [var only])
+            form.WorkItemId = only.Id;
+    }
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
         isLoading = true;
-        loadError = null;
-        tasksError = null;
-        submitError = null;
-        isLoadingTasks = false;
-        existingTask = null;
-        tasks = [];
-        orders = null;
-        formModel = new TimeRegistrationFormModel();
+        loadError = submitError = null;
+        selectedWork = null;
+        currentTaskId = null;
+        entryStatus = null;
+        saveStatus = TimeEntryStatuses.ReadyForApproval;
+        form = new TimeEntryForm { Date = Date?.Date ?? DateTime.Today };
+        await LoadOpenPeriodAsync();
 
-        var orderResult = await OrdersApiClient.GetOrdersAsync();
-        if (!orderResult.IsSuccess)
+        if (IsEdit)
         {
-            loadError = string.Join(" ", orderResult.Errors.Select(error => error.Message));
-            isLoading = false;
-            return;
-        }
-
-        orders = orderResult.Value!.Items.ToArray();
-
-        if (EntryId is Guid entryId)
-        {
-            var entryResult = await TimeEntriesApiClient.GetAsync(entryId);
+            var entryResult = await TimeEntriesApi.GetAsync(EntryId!.Value);
             if (!entryResult.IsSuccess)
             {
-                loadError = string.Join(" ", entryResult.Errors.Select(error => error.Message));
+                loadError = Errors(entryResult);
                 isLoading = false;
                 return;
             }
 
             var entry = entryResult.Value!;
-            var taskResult = await TasksApiClient.GetTaskAsync(entry.TaskId);
-            if (!taskResult.IsSuccess)
+            entryStatus = entry.Status;
+            if (IsDraft) saveStatus = TimeEntryStatuses.Draft;
+            currentTaskId = entry.TaskId;
+            form = new TimeEntryForm
             {
-                loadError = string.Join(" ", taskResult.Errors.Select(error => error.Message));
-                isLoading = false;
-                return;
-            }
-
-            existingTask = taskResult.Value!;
-            formModel.OrderId = existingTask.OrderId;
-            formModel.TaskId = existingTask.Id;
-            formModel.Date = entry.Date;
-            formModel.Hours = entry.Hours;
-            formModel.Comment = entry.Comment;
+                WorkItemId = entry.TaskId,
+                Date = entry.Date,
+                Hours = entry.Hours,
+                Comment = entry.Comment
+            };
+            var workResult = await WorkItemsApi.GetAsync(entry.TaskId);
+            if (workResult.IsSuccess)
+                selectedWork = workResult.Value;
         }
         else
         {
-            formModel.OrderId = null;
-            formModel.TaskId = null;
-            formModel.Date = Date?.Date ?? DateTime.Today;
-            formModel.Hours = null;
-            formModel.Comment = null;
+            var result = await WorkCatalog.GetAsync();
+            if (result.IsSuccess)
+            {
+                workItems = result.Items;
+                isCached = result.IsCached;
+                SelectOnlyCategory();
+            }
+            else
+                loadError = string.Join(" ", result.Errors.Select(item => item.Message));
         }
-
         isLoading = false;
     }
 
-    private async Task OnOrderChanged()
+    // Shows which work dates the company period allows (UC-20). The backend still decides; offline or on
+    // failure nothing is shown.
+    private async Task LoadOpenPeriodAsync()
     {
-        formModel.TaskId = null;
-        tasks = [];
-        tasksError = null;
-        if (formModel.OrderId is not Guid orderId)
-        {
-            isLoadingTasks = false;
-            return;
-        }
-
-        isLoadingTasks = true;
-        var result = await TasksApiClient.GetTasksAsync(orderId);
-        if (formModel.OrderId == orderId)
-        {
-            if (result.IsSuccess)
-            {
-                tasks = result.Value!.Items.ToArray();
-            }
-            else
-            {
-                tasksError = string.Join(" ", result.Errors.Select(error => error.Message));
-            }
-
-            isLoadingTasks = false;
-        }
+        openPeriod = null;
+        if (await OfflineTime.IsOfflineAsync()) return;
+        var period = await PeriodApi.GetAsync();
+        if (period.IsSuccess && period.Value!.Configured)
+            openPeriod = period.Value;
     }
 
-    private async Task Submit()
-    {
-        if (formModel.Hours is null || formModel.TaskId is not Guid taskId)
-        {
-            return;
-        }
+    private static string? PeriodBound(DateOnly? date) =>
+        date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
+    private async Task SaveAsync()
+    {
+        if (isSubmitting) return;
+        var taskId = IsEdit ? currentTaskId : form.WorkItemId;
+        if (taskId is not Guid id || form.Hours is not decimal hours) return;
         isSubmitting = true;
         submitError = null;
-
-        var result = EntryId is Guid entryId
-            ? await TimeEntriesApiClient.UpdateAsync(entryId,
-                new UpdateTimeEntryRequest(formModel.Date, formModel.Hours.Value, formModel.Comment))
-            : await TimeEntriesApiClient.CreateAsync(
-                new CreateTimeEntryRequest(taskId, formModel.Date, formModel.Hours.Value, formModel.Comment));
-
-        isSubmitting = false;
-
+        // DateTime.Today is local browser time and would be sent with a UTC offset, which the
+        // server converts to the previous day. Send a plain calendar date instead.
+        var date = DateTime.SpecifyKind(form.Date.Date, DateTimeKind.Unspecified);
+        var requestId = Guid.NewGuid();
+        var createRequest = new CreateTimeEntryRequest(id, date, hours, form.Comment, saveStatus);
+        ApiResult<bool> result;
+        if (IsEdit)
+            result = await TimeEntriesApi.UpdateAsync(EntryId!.Value, new UpdateTimeEntryRequest(date, hours, form.Comment, IsDraft ? saveStatus : null));
+        else if (await OfflineTime.IsOfflineAsync())
+            result = ApiResult<bool>.Failure([new ApiError("network_error", "Ingen forbindelse.")]);
+        else
+            result = await TimeEntriesApi.CreateAsync(createRequest, requestId);
         if (result.IsSuccess)
         {
-            Navigation.NavigateTo($"/?date={formModel.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+            SaveNotice.Set(IsDraft && saveStatus == TimeEntryStatuses.ReadyForApproval ? "Registreringen er sendt til godkendelse." :
+                !IsEdit && saveStatus == TimeEntryStatuses.Draft ? "Kladden er gemt." :
+                IsEdit ? "Ændringerne er gemt." : "Tiden er registreret.");
+            Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+        else if (!IsEdit && result.Errors.Any(error => error.Code is "network_error" or "timeout" or "server_unavailable"))
+        {
+            try
+            {
+                await OfflineTime.QueueAsync(createRequest, requestId);
+                SaveNotice.Set(saveStatus == TimeEntryStatuses.Draft
+                    ? "Kladden er gemt på enheden og venter på synkronisering."
+                    : "Tiden er gemt på enheden og venter på synkronisering.");
+                Navigation.NavigateTo($"/?date={date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+            catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException)
+            {
+                submitError = "Kunne ikke gemme registreringen på enheden. Prøv igen, når der er forbindelse.";
+            }
         }
         else
-        {
-            submitError = string.Join(" ", result.Errors.Select(error => error.Message));
-        }
+            submitError = Errors(result);
+        isSubmitting = false;
+    }
+
+    // The manager's plan for the employee's own assignment, shown read-only (FR-22).
+    private static RenderFragment AssignmentPlan(AccessibleWorkResponse? work) => __builder =>
+    {
+        if (work is not { AssignedToMe: true } || (work.ExpectedHours is null && work.ExpectedDeadline is null))
+            return;
+
+        <div class="assignment-plan" role="group" aria-label="Planlagt af din leder">
+            @if (work.ExpectedHours is { } hours)
+            {
+                <div class="form-field">
+                    <label for="expected-hours">Forventet tid</label>
+                    <input id="expected-hours" class="form-control" type="text" readonly
+                           value="@AssignmentPlanFormat.Hours(hours)" />
+                </div>
+            }
+            @if (work.ExpectedDeadline is { } deadline)
+            {
+                var overdue = AssignmentPlanFormat.IsOverdue(deadline);
+                <div class="form-field">
+                    <label for="expected-deadline">Deadline</label>
+                    <input id="expected-deadline" class="form-control @(overdue ? "overdue" : null)" type="text" readonly
+                           value="@(AssignmentPlanFormat.Deadline(deadline) + (overdue ? " (overskredet)" : ""))" />
+                </div>
+            }
+            <p class="field-hint">Sat af din leder og kan ikke ændres her.</p>
+        </div>
+    };
+
+    private static string Errors<T>(ApiResult<T> result) => string.Join(" ", result.Errors.Select(item => item.Message));
+
+    private sealed class TimeEntryForm
+    {
+        // Only used to narrow the work item list; the time entry is registered on the work item.
+        public Guid? CategoryId { get; set; }
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Vælg en opgave.")]
+        public Guid? WorkItemId { get; set; }
+        [System.ComponentModel.DataAnnotations.Range(0.25, 24, ErrorMessage = "Timer skal være mellem 0,25 og 24.")]
+        public decimal? Hours { get; set; } = 1m;
+        public DateTime Date { get; set; } = DateTime.Today;
+        [System.ComponentModel.DataAnnotations.MaxLength(500)]
+        public string? Comment { get; set; }
     }
 }

@@ -94,6 +94,9 @@ internal static class ApiResponse
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
+        if ((int)response.StatusCode >= 500)
+            return [new ApiError("server_unavailable", $"The server is temporarily unavailable ({(int)response.StatusCode}).")];
+
         try
         {
             var errors = await response.Content.ReadFromJsonAsync<List<ApiError>>(cancellationToken: cancellationToken);

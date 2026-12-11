@@ -1,7 +1,7 @@
 @page "/login"
 @layout LoginLayout
 @inject AuthApiClient AuthApiClient
-@inject UsersApiClient UsersApiClient
+@inject EmployeesApiClient EmployeesApiClient
 @inject AuthState AuthState
 @inject NavigationManager Navigation
 
@@ -9,7 +9,7 @@
 
 <div class="login-card">
     <div class="login-brand">
-        <span class="login-logo" aria-hidden="true">OF</span>
+        <span class="login-logo" aria-hidden="true"><img src="favicon.svg?v=6" alt="" /></span>
         <h1>Log ind</h1>
     </div>
 
@@ -82,7 +82,7 @@
         // The token has to be in place before the profile call, so the API sees who is asking.
         await AuthState.SignInAsync(login.Value!);
 
-        var me = await UsersApiClient.GetMeAsync();
+        var me = await EmployeesApiClient.GetMeAsync();
         if (!me.IsSuccess)
         {
             await AuthState.SignOutAsync();
@@ -97,9 +97,16 @@
 
     private static string LoginErrorMessage(IReadOnlyList<ApiError> errors)
     {
+        // The API answers the same for a wrong password and a locked account, so this hints at the lockout
+        // without telling anyone whether the account exists.
         if (errors.Any(error => error.Code == "InvalidCredentials"))
         {
-            return "E-mailen eller adgangskoden er forkert.";
+            return "E-mailen eller adgangskoden er forkert. Efter 5 forkerte forsøg spærres kontoen i 15 minutter.";
+        }
+
+        if (errors.Any(error => error.Code == "TooManyLoginAttempts"))
+        {
+            return "For mange loginforsøg fra denne enhed. Vent et minut, og prøv igen.";
         }
 
         if (errors.Any(error => error.Code == "UserInactive"))
